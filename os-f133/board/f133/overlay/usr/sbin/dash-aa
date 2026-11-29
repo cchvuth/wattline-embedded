@@ -166,7 +166,10 @@ stop() {
 	elif [ "$IFACE" = wlan0 ] || ! pidof wpa_supplicant >/dev/null; then
 		/etc/init.d/S45wifi-auto start >/dev/null 2>&1
 	else
-		# the station's link, dropped at start (as the T113); its daemon not answering: started anew
+		# the station's link, dropped at start (as the T113); its daemon not answering: started anew. Its lease may have
+		# run out in the session (the dash joined, no address, Bluetooth alone): the join asks DHCP at once, as a first
+		# one (wifi-event), not kept as the same network back after a blip
+		rm -f /run/wifi-id
 		wpa_cli -i wlan0 reconnect >/dev/null 2>&1 || /etc/init.d/S45wifi-auto start >/dev/null 2>&1
 	fi
 }

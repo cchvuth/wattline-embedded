@@ -95,7 +95,10 @@ stop() {
 	rm -f $XMARK "$MARK" /run/dash-aa-radio   # before Wi-Fi comes back (S45wifi-auto waits while they are there); the button off
 	if [ -e /run/wifi-auto.pending ]; then   # saved meanwhile (and the network picked, if one was)
 		J=$(head -n 1 /run/wifi-auto.pending); rm -f /run/wifi-auto.pending; /etc/init.d/S45wifi-auto start "$J" >/dev/null 2>&1
-	else wpa_cli -i wlan0 reconnect >/dev/null 2>&1 || /etc/init.d/S45wifi-auto start >/dev/null 2>&1; fi
+	else   # the lease may have run out in the session: the join asks DHCP at once, as a first one (wifi-event)
+		rm -f /run/wifi-id
+		wpa_cli -i wlan0 reconnect >/dev/null 2>&1 || /etc/init.d/S45wifi-auto start >/dev/null 2>&1
+	fi
 }
 
 case "$1" in
