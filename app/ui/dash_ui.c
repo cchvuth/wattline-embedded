@@ -1944,20 +1944,18 @@ static void set_cabin(const dash_state_t *s, float cx, float top)
 		bool unb = false;
 		for (int i = 0; seats && i < DS_SEAT_COUNT; i++)
 			if (seat_row[i] == r + 1 && s->seat[i] == DS_SEAT_UNBUCKLED && p->seat_red[i].img) unb = true;
-		/* over Bluetooth (no seat map) the rows it has: the bridge leaves only the front's, once pushed; a row with a fan
-		 * and no air (the second: the car gives none past the first) its fan alone */
-		const char *fan = r < 2 ? s->fan[r] : "";
-		bool air = !isnan(s->cabin_c[r]), vis = (seats || (s->live && !s->wifi_live)) && (air || fan[0]) && !unb;
+		/* over Bluetooth (no seat map) the rows it has: the bridge leaves only the front's, once pushed */
+		bool vis = (seats || (s->live && !s->wifi_live)) && !isnan(s->cabin_c[r]) && !unb;
 		show(cab.pill[r], vis);
 		if (!vis) continue;
-		char t[16] = "";
-		if (air) fmt_deg(t, sizeof t, s->cabin_c[r]);
+		const char *fan = r < 2 ? s->fan[r] : "";
+		char t[16];
+		fmt_deg(t, sizeof t, s->cabin_c[r]);
 		set_text(cab.pill_t[r], "%s", t);
-		show(cab.pill_t[r], air);
 		const lv_font_t *ft = lv_obj_get_style_text_font(cab.pill_t[r], 0);
-		lv_point_t tz = {0};
-		if (air) lv_text_get_size(&tz, t, ft, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-		float th = air ? cb(16) * 1.1f : 0, fh = 0, fw = 0;
+		lv_point_t tz;
+		lv_text_get_size(&tz, t, ft, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		float th = cb(16) * 1.1f, fh = 0, fw = 0;
 		show(cab.pill_fan[r], fan[0]);
 		if (fan[0]) {
 			char word[12];

@@ -37,7 +37,7 @@ static void cold_morning(dash_state_t *s)
 	s->draws = true, s->climate_kw = 2.9f, s->lv_kw = 14.63f * 54.6f / 1000, s->other_kw = 1.5f; /* the pack heating */
 	s->pack_kw = -380 * 41.6f / 1000; /* 0x132: 41.6 A into the pack at 380 V */
 	s->recirc = true, s->co2_ppm = 1650;
-	s->cabin_c[0] = 21;
+	s->cabin_c[0] = 21, s->cabin_c[1] = 19, s->cabin_c[2] = 16;
 	TEXT(s->fan[0], "MED"), TEXT(s->fan[1], "MED");
 	seen(s);
 	BUCKLE(s, DS_SEAT_D, DS_SEAT_P, DS_SEAT_2L, DS_SEAT_2C, DS_SEAT_2R, DS_SEAT_3R);
@@ -59,7 +59,7 @@ static void highway_cruise(dash_state_t *s)
 	s->draws = true, s->climate_kw = 1.7f, s->co2_ppm = 820;
 	s->lv_kw = 14.63f * 54.6f / 1000, s->other_kw = 3.4f - 1.7f - 14.63f * 54.6f / 1000; /* 3.4 kW besides the motors */
 	s->pack_kw = 400 * 113.5f / 1000; /* 0x132: the pack at 400 V, 113.5 A */
-	s->cabin_c[0] = 22;
+	s->cabin_c[0] = 22, s->cabin_c[1] = 21, s->cabin_c[2] = 20;
 	TEXT(s->fan[0], "4"), TEXT(s->fan[1], "HIGH");
 	seen(s);
 	BUCKLE(s, DS_SEAT_D, DS_SEAT_P);
@@ -79,7 +79,7 @@ static void city_turn(dash_state_t *s)
 	s->steer_deg = 150, s->steer_lines = true; /* into the turn */
 	s->soc_pct = 52, s->range = 158 * 1.609344f, s->speed_limit = 50, s->ap = AP_READY;
 	s->low_beam = true, s->outside_c = 12, s->pack_temp_c = 27, s->regen_cap_kw = 84, s->co2_ppm = 640;
-	s->cabin_c[0] = 21;
+	s->cabin_c[0] = 21, s->cabin_c[1] = 21, s->cabin_c[2] = 21;
 	TEXT(s->fan[0], "AUTO"), TEXT(s->fan[1], "LOW");
 	seen(s);
 	BUCKLE(s, DS_SEAT_D, DS_SEAT_P, DS_SEAT_2L, DS_SEAT_2R);
@@ -95,7 +95,7 @@ static void rear_motor(dash_state_t *s)
 	s->speed = 64, s->gear = 'D', s->rear_kw = 23, s->pedal_pct = 18;
 	s->soc_pct = 77, s->range = 231 * 1.609344f, s->speed_limit = 70, s->ap = AP_READY;
 	s->outside_c = 16, s->pack_temp_c = 29, s->regen_cap_kw = 70;
-	s->cabin_c[0] = 20;
+	s->cabin_c[0] = 20, s->cabin_c[1] = 20, s->cabin_c[2] = 19;
 	TEXT(s->fan[0], "2"), TEXT(s->fan[1], "OFF");
 	BUCKLE(s, DS_SEAT_D, DS_SEAT_P, DS_SEAT_2R);
 }
@@ -108,7 +108,7 @@ static void model_3(dash_state_t *s)
 	s->speed = 23, s->gear = 'D', s->front_kw = -8, s->rear_kw = -14, s->brake_pct = 40;
 	s->brake_nm[0] = 230, s->brake_nm[1] = 220, s->brake_nm[2] = 100, s->brake_nm[3] = 90;
 	s->soc_pct = 64, s->range = 198 * 1.609344f, s->speed_limit = 50, s->outside_c = 9;
-	s->cabin_c[0] = 21;
+	s->cabin_c[0] = 21, s->cabin_c[1] = 21;
 	TEXT(s->fan[0], "3"), TEXT(s->fan[1], "OFF");
 	BUCKLE(s, DS_SEAT_D, DS_SEAT_P);
 	s->seat[DS_SEAT_2L] = DS_SEAT_UNBUCKLED;
@@ -121,7 +121,7 @@ static void model_y_l(dash_state_t *s)
 	s->car = DASH_CAR_YL, s->low_beam = true, s->braking = true, s->ind_r = true;
 	s->speed = 31, s->gear = 'D', s->front_kw = 6, s->rear_kw = 11;
 	s->soc_pct = 71, s->range = 250 * 1.609344f, s->speed_limit = 50, s->outside_c = 14;
-	s->cabin_c[0] = 21;
+	s->cabin_c[0] = 21, s->cabin_c[1] = 21, s->cabin_c[2] = 20;
 	TEXT(s->fan[0], "2"), TEXT(s->fan[1], "1");
 	BUCKLE(s, DS_SEAT_D, DS_SEAT_P, DS_SEAT_2L, DS_SEAT_3R);
 	s->seat[DS_SEAT_2R] = DS_SEAT_UNBUCKLED;
@@ -137,7 +137,7 @@ static void charging(dash_state_t *s)
 	s->charge_limit_pct = 80, s->charge_minutes = 35;
 	TEXT(s->charge_clock, "1:51 AM");
 	s->outside_c = 2, s->pack_temp_c = 9, s->pack_heating = true, s->co2_ppm = 560;
-	s->cabin_c[0] = 20;
+	s->cabin_c[0] = 20, s->cabin_c[1] = 18, s->cabin_c[2] = 17;
 	TEXT(s->fan[0], "LOW"), TEXT(s->fan[1], "OFF");
 	TEXT(s->defog, "DEFROST"); /* the windscreen clearing while it charges */
 }

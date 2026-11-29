@@ -210,7 +210,7 @@ void bridge_fill(dash_state_t *s, const car_t *c, const link_t *l, const bt_view
   }
   const double tp[4] = {c->tp_fl, c->tp_fr, c->tp_rl, c->tp_rr};
   for (int i = 0; i < 4; i++) s->tyre_psi[i] = tp[i] * 14.5038;   // bar to psi; NAN stays NAN
-  s->cabin_c[0] = c->cabin_c1, s->cabin_c[1] = s->cabin_c[2] = NAN;   // the car gives no air past the first row
+  s->cabin_c[0] = c->cabin_c1, s->cabin_c[1] = c->cabin_c2, s->cabin_c[2] = c->cabin_c3;
   text(s->fan[0], sizeof s->fan[0], c->fan1);
   text(s->fan[1], sizeof s->fan[1], c->fan2);
   if (car_via_bt(c)) {   // WiFi's last rows and fans are stale: Bluetooth's one reading, if it has it
