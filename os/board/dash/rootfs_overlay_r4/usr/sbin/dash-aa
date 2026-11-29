@@ -93,12 +93,10 @@ stop() {
 	# Reconnect the Wi-Fi link to the Commander/home that start dropped (SSH/OTA/WiFi-CAN return); if wpa_supplicant is
 	# gone, bring Wi-Fi up from scratch (S45wifi-auto only knows "start")
 	rm -f $XMARK "$MARK" /run/dash-aa-radio   # before Wi-Fi comes back (S45wifi-auto waits while they are there); the button off
-	if [ -e /run/wifi-auto.pending ]; then   # saved meanwhile (and the network picked, if one was)
-		J=$(head -n 1 /run/wifi-auto.pending); rm -f /run/wifi-auto.pending; /etc/init.d/S45wifi-auto start "$J" >/dev/null 2>&1
-	else   # the lease may have run out in the session: the join asks DHCP at once, as a first one (wifi-event)
-		rm -f /run/wifi-id
-		wpa_cli -i wlan0 reconnect >/dev/null 2>&1 || /etc/init.d/S45wifi-auto start >/dev/null 2>&1
-	fi
+	# the station started anew (with a list saved meanwhile, and the network picked, if one was): wpa_supplicant, wpa_cli
+	# and udhcpc. A plain reconnect once left the screen joined with no address (a udhcpc or wpa_cli gone): Bluetooth alone
+	J=$(head -n 1 /run/wifi-auto.pending 2>/dev/null); rm -f /run/wifi-auto.pending
+	/etc/init.d/S45wifi-auto start ${J:+"$J"} >/dev/null 2>&1
 }
 
 case "$1" in

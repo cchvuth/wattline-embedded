@@ -160,18 +160,11 @@ stop() {
 	rm -f /run/dash-project /run/dash-aa-session /run/dash-aa-focus /run/dash-pj-fps   # aa serve's and the decoder's, if killed mid-session
 	rm -f $XMARK "$MARK" /run/dash-aa-radio   # before Wi-Fi comes back (S45wifi-auto waits while they are there); the button off
 	renice 0 -p $$ >/dev/null 2>&1   # (the station's wpa_supplicant and DHCP, started below, at the usual priority)
-	# the station: a list saved meanwhile (and the network picked, if one was), or back if the AP took wlan0
-	if [ -e /run/wifi-auto.pending ]; then
-		J=$(head -n 1 /run/wifi-auto.pending); rm -f /run/wifi-auto.pending; /etc/init.d/S45wifi-auto start "$J" >/dev/null 2>&1
-	elif [ "$IFACE" = wlan0 ] || ! pidof wpa_supplicant >/dev/null; then
-		/etc/init.d/S45wifi-auto start >/dev/null 2>&1
-	else
-		# the station's link, dropped at start (as the T113); its daemon not answering: started anew. Its lease may have
-		# run out in the session (the dash joined, no address, Bluetooth alone): the join asks DHCP at once, as a first
-		# one (wifi-event), not kept as the same network back after a blip
-		rm -f /run/wifi-id
-		wpa_cli -i wlan0 reconnect >/dev/null 2>&1 || /etc/init.d/S45wifi-auto start >/dev/null 2>&1
-	fi
+	# the station started anew (with a list saved meanwhile, and the network picked, if one was): its wpa_supplicant, the
+	# wpa_cli loop and udhcpc. A plain reconnect after a session once left the screen joined to the car with no address
+	# (Bluetooth alone): a udhcpc gone, or a link that passed nothing once the AP's interface went; a few seconds more
+	J=$(head -n 1 /run/wifi-auto.pending 2>/dev/null); rm -f /run/wifi-auto.pending
+	/etc/init.d/S45wifi-auto start ${J:+"$J"} >/dev/null 2>&1
 }
 
 case "$1" in

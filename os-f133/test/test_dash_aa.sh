@@ -177,7 +177,6 @@ i=0; while [ "$(grep -c '^aa serve$' $T/calls)" -lt 2 ] && [ $i -lt 40 ]; do /bb
 W=$(cat /run/aa-pair.pid)
 run start; [ "$(grep -c '^wpa_supplicant -B' $T/calls)" = 1 ] && ok "a second start while up: nothing" || no "second start"
 echo "-- its stop"
-echo 0 > /run/wifi-id   # the network joined before the session
 run stop && down && kill -0 $STA && ! kill -0 "$W" 2>/dev/null && ok "stop: down, the window ended, the station kept" ||
 	no "stop"
 before 'aa serve stopped' "wpa_cli -p /run/aa-ap -i ap0 all_sta" && has 'spike-vdec stopped' &&
@@ -188,9 +187,9 @@ before "wpa_cli -p /run/aa-ap -i ap0 deauthenticate $STA1" "wpa_cli -p /run/aa-a
 	before 'usleep 2000000' 'wpa_supplicant ap:ap0 stopped' && ok "each phone deauthenticated, 2 s, then the AP gone" ||
 	no "deauthentication"
 before 'wpa_supplicant ap:ap0 stopped' 'ip addr del 192.168.53.1/24 dev ap0' && before 'ip addr del 192.168.53.1/24 dev ap0' \
-	'iw dev ap0 del' && before 'iw dev ap0 del' 'wpa_cli -i wlan0 reconnect' && ! grep -q S45wifi-auto $T/calls &&
-	ok "its address and ap0 gone, then the station's link back" || no "AP down/station back"
-[ ! -e /run/wifi-id ] && ok "the station's join asks DHCP anew (a lease run out in the session)" || no "wifi-id kept"
+	'iw dev ap0 del' && before 'iw dev ap0 del' 'S45wifi-auto start' && ! has 'wpa_cli -i wlan0 reconnect' &&
+	ok "its address and ap0 gone, then the station started anew (its wpa_supplicant, wpa_cli and udhcpc)" ||
+	no "AP down/station back"
 nocb
 
 echo "-- restore, ap0 refused: the AP on wlan0, the station stopped, no window; a settings save applied at stop"
