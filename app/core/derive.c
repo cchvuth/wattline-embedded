@@ -307,8 +307,6 @@ void car_frame(car_t *c, uint16_t id, uint8_t bus, const uint8_t *d, uint8_t len
     case SIG_precondTarget: if (c->p.heat_nav) c->precond_c = v; break;
     case SIG_co2: c->co2ppm = v >= 5115 ? -1 : ri(v); break;
     case SIG_cabin1: c->cabin_c1 = v; break;
-    case SIG_cabin2: c->cabin_c2 = v; break;
-    case SIG_cabin3: c->cabin_c3 = v; break;
     case SIG_climateOn: c->p.climate_on = v != 0; break;
     case SIG_autoBlower: c->auto_blower = ri(v); break;
     case SIG_fan1: {   // after climateOn and autoBlower
@@ -416,7 +414,7 @@ void car_forget(car_t *c, int64_t now) {
   c->nav_energy_kwh = c->nav_minutes = c->speed_limit = NUL;
   c->slippery = c->grip_held = c->pack_heating = c->charging = c->washer_low = false;
   c->co2ppm = -1;
-  c->cabin_c1 = c->cabin_c2 = c->cabin_c3 = NUL;
+  c->cabin_c1 = NUL;
   for (int i = 0; i < 4; i++) c->brake_temp_c[i] = NUL;
   c->fan1 = c->fan2 = c->defog = NULL;
   c->g_long = c->g_lat = NUL;
@@ -532,8 +530,10 @@ void car_apply_bt(car_t *c, int64_t now) {
   if (zz(c, 42, &v)) c->pack_temp_c = v * 0.5;
   if (at(c, 49, &v)) c->pack_heating = v == 1;
   if (at(c, 108, &v)) c->hands_on = v == 15 ? -1 : (int)v;
-  for (int w = 0; w < 4; w++)   // the car's tyre screen in millibar (0x25A's pressures); 0 is no reading
-    if (at(c, 132 + w, &v) && v > 0 && v <= 6300) *tyre(c, w) = v / 1000.0;
+  // The tyres: 0x25A's own byte, 0.025 bar a step (2.9 bar reads 116; taken as millibar, it showed 2 psi on every tyre),
+  // 255 none; millibar, should a Commander send that (2000 and up, never a byte); 0 is no reading
+  for (int w = 0; w < 4; w++)
+    if (at(c, 132 + w, &v) && v > 0 && v != 255 && v <= 6300) *tyre(c, w) = v < 255 ? v / 40.0 : v / 1000.0;
   if (zz(c, 159, &v)) c->cabin_c1 = v * 0.1;   // the cabin, 0.1 °C
   for (int w = 0; w < 4; w++)   // the brakes, whole °C (the Commander's estimate)
     if (zz(c, 125 + w, &v) && v > -40 && v < 1000) c->brake_temp_c[w] = (double)v;

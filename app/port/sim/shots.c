@@ -338,6 +338,23 @@ int main(int argc, char **argv)
 		dash_ui_pj_marker = marker;
 		scenes[1].fill(&s); /* highway: a live drive, shown in the strip beside the map */
 		bad |= shot(d, out, "project", &s, DASH_VIEW_PROJECT);
+#if DASH_PHONE_LAYOUT
+		/* in the split: the modes across the band of buttons over the picture, by the chip, none on the picture */
+		clock_ms += 800; /* (past the split's first moment, which takes no taps) */
+		lv_obj_t *mcs = chip_with(lv_screen_active(), &ic_massage_s);
+		if (mcs) lv_obj_send_event(mcs, LV_EVENT_SHORT_CLICKED, NULL);
+		bad |= shot(d, out, "touch-massage-split", &s, -1);
+		{
+			lv_obj_t *soft = find_label(lv_layer_top(), "Soft"), *hard = find_label(lv_layer_top(), "Hard");
+			lv_area_t sa = {0}, ha = {0}, ca = {0};
+			if (soft) lv_obj_get_coords(lv_obj_get_parent(lv_obj_get_parent(soft)), &sa);
+			if (hard) lv_obj_get_coords(hard, &ha);
+			if (mcs) lv_obj_get_coords(mcs, &ca);
+			bad |= expect(soft && hard && sa.y2 <= PJ_RGN_Y && sa.x2 <= PJ_RGN_X + PJ_RGN_W && ha.y1 < ca.y2 &&
+				      sa.x1 < ca.x2 && sa.x2 > ca.x1, "the split's massage menu: across the band, by its chip");
+		}
+		tap_label(lv_layer_top(), "Soft");
+#endif
 		s.blind_l = true, s.ind_r = true; /* a car in the left blind spot, the right indicator on */
 		bad |= shot(d, out, "project-blind", &s, DASH_VIEW_PROJECT);
 		s.blind_l = false, s.ind_r = false;

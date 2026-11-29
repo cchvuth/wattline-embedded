@@ -1944,18 +1944,20 @@ static void set_cabin(const dash_state_t *s, float cx, float top)
 		bool unb = false;
 		for (int i = 0; seats && i < DS_SEAT_COUNT; i++)
 			if (seat_row[i] == r + 1 && s->seat[i] == DS_SEAT_UNBUCKLED && p->seat_red[i].img) unb = true;
-		/* over Bluetooth (no seat map) the rows it has: the bridge leaves only the front's, once pushed */
-		bool vis = (seats || (s->live && !s->wifi_live)) && !isnan(s->cabin_c[r]) && !unb;
+		/* over Bluetooth (no seat map) the rows it has: the bridge leaves only the front's, once pushed; a row with a fan
+		 * and no air (the second: the car gives none past the first) its fan alone */
+		const char *fan = r < 2 ? s->fan[r] : "";
+		bool air = !isnan(s->cabin_c[r]), vis = (seats || (s->live && !s->wifi_live)) && (air || fan[0]) && !unb;
 		show(cab.pill[r], vis);
 		if (!vis) continue;
-		const char *fan = r < 2 ? s->fan[r] : "";
-		char t[16];
-		fmt_deg(t, sizeof t, s->cabin_c[r]);
+		char t[16] = "";
+		if (air) fmt_deg(t, sizeof t, s->cabin_c[r]);
 		set_text(cab.pill_t[r], "%s", t);
+		show(cab.pill_t[r], air);
 		const lv_font_t *ft = lv_obj_get_style_text_font(cab.pill_t[r], 0);
-		lv_point_t tz;
-		lv_text_get_size(&tz, t, ft, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-		float th = cb(16) * 1.1f, fh = 0, fw = 0;
+		lv_point_t tz = {0};
+		if (air) lv_text_get_size(&tz, t, ft, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		float th = air ? cb(16) * 1.1f : 0, fh = 0, fw = 0;
 		show(cab.pill_fan[r], fan[0]);
 		if (fan[0]) {
 			char word[12];
@@ -2879,10 +2881,16 @@ static void menu_open(lv_obj_t *anchor, int n, const char *const *words, const i
 		lv_text_get_size(&sz, words[k], f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 		w = fmaxf(w, PC(52) + sz.x + PC(24));
 	}
+	/* Over the split's band of buttons (above the picture, a tap on which is the phone's): the modes side by side in the
+	 * band, by the button, not down the far side */
+	lv_area_t a;
+	lv_obj_get_coords(anchor, &a);
+	bool across = view == DASH_VIEW_PROJECT && a.y2 <= PJ_RGN_Y && row + 2 * pad <= PJ_RGN_Y &&
+		      n * w + 2 * pad <= PJ_RGN_X + PJ_RGN_W;
 	for (int k = 0; k < n; k++) {
 		mm_act[k] = acts[k];
 		lv_obj_t *r = box(mm_card);
-		place(r, 0, pad + k * row, w, row);
+		place(r, across ? pad + k * w : 0, across ? pad : pad + k * row, w, row);
 		tappable(r, mm_pick, k, 0);
 		pressed_look(r, 0x1FE6E0E9);
 		lv_obj_t *l = label(r, f, M3_ON_SURFACE);
@@ -2897,14 +2905,20 @@ static void menu_open(lv_obj_t *anchor, int n, const char *const *words, const i
 		align(t, LV_ALIGN_LEFT_MID, ri(PC(16)), 0);
 	}
 	float h = fminf(n * row + 2 * pad, G.H - 2 * PC(8));
-	lv_obj_set_scrollable(mm_card, n * row + 2 * pad > h);
-	lv_obj_set_size(mm_card, ri(w), ri(h));
+	lv_obj_set_scrollable(mm_card, !across && n * row + 2 * pad > h);
 	lv_obj_set_style_pad_bottom(mm_card, ri(pad), 0); /* (scrolled: room after the last row) */
-	lv_area_t a;
-	lv_obj_get_coords(anchor, &a);
-	float x = fminf(a.x1, G.W - PC(8) - w), y = fminf(a.y1, G.H - PC(8) - h);
-	if (view == DASH_VIEW_PROJECT) x = fmaxf(x, PJ_RGN_X + PJ_RGN_W + PC(8)); /* off the picture: a tap there is the phone's */
-	lv_obj_set_pos(mm_card, ri(fmaxf(x, PC(8))), ri(fmaxf(y, PC(8))));
+	if (across) {
+		float cw = n * w + 2 * pad;
+		h = row + 2 * pad;
+		lv_obj_set_size(mm_card, ri(cw), ri(h));
+		float x = fminf(fmaxf((a.x1 + a.x2) / 2.0f - cw / 2, PC(8)), PJ_RGN_X + PJ_RGN_W - PC(8) - cw);
+		lv_obj_set_pos(mm_card, ri(fmaxf(x, 0)), ri((PJ_RGN_Y - h) / 2));
+	} else {
+		lv_obj_set_size(mm_card, ri(w), ri(h));
+		float x = fminf(a.x1, G.W - PC(8) - w), y = fminf(a.y1, G.H - PC(8) - h);
+		if (view == DASH_VIEW_PROJECT) x = fmaxf(x, PJ_RGN_X + PJ_RGN_W + PC(8)); /* off the picture: a tap there is the phone's */
+		lv_obj_set_pos(mm_card, ri(fmaxf(x, PC(8))), ri(fmaxf(y, PC(8))));
+	}
 	lv_obj_scroll_to_y(mm_card, 0, LV_ANIM_OFF);
 	show(mm_scrim, true);
 }
