@@ -183,10 +183,17 @@ static int subscribe(cmdr_t *c, int level, int64_t now) {
     c->push_info = "buttons only: car data once the WiFi stream has settled";
     return 0;
   }
-  n = level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields)
-                         : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields);
-  int e = request(c, m, n, &c->sub_status, r, &rn);
-  if (e) return e;
+  int e;
+  c->sub_status = 1;
+  if (level == CMDR_FULL) {   // on Bluetooth alone every field the Commander has (the grid shows them), as its own app asks
+    n = cmdr_subscribe_all(m);
+    if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
+  }
+  if (c->sub_status) {   // refused, or the lean list: the fields by name
+    n = level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields)
+                           : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields);
+    if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
+  }
   if (c->sub_status) {   // a Commander that refuses the newer fields: the rest without them
     n = level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields - CMDR_LEAN_NEWER)
                            : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields - CMDR_NEWER);

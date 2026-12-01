@@ -121,6 +121,11 @@ size_t cmdr_subscribe(uint8_t *out, const uint8_t *fields, size_t n) {
   return p.bad || o.bad ? 0 : req(out, 124, b, o.n);
 }
 
+size_t cmdr_subscribe_all(uint8_t *out) {
+  static const uint8_t b[] = {0x08, 0x01};   // field 1 (subscribe_all) = true
+  return req(out, 124, b, sizeof b);
+}
+
 size_t cmdr_api_status_req(uint8_t *out) { return req(out, 82, 0, 0); }
 size_t cmdr_trigger_push_req(uint8_t *out) { return req(out, 48, 0, 0); }
 

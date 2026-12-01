@@ -82,6 +82,9 @@ int main(void) {
   CHECK(cmdr_push_parse(b, n, &p) == 16 && p.has_recirc && p.recirc == 1);
   n = hex("0810ca010790080398088401", b); // fields 130/131: the seats' massage, soft and an S3XY press's hard
   CHECK(cmdr_push_parse(b, n, &p) == 16 && p.has_massage_l && p.massage_l == 3 && p.has_massage_r && p.massage_r == 0x84);
+  n = hex("0810ca010b7204536f6e676a03416e61", b); // fields 14 and 13: the media's title "Song" and artist "Ana"
+  CHECK(cmdr_push_parse(b, n, &p) == 16 && p.has_txt[CT_TITLE] && !strcmp(p.txt[CT_TITLE], "Song") &&
+        p.has_txt[CT_ARTIST] && !strcmp(p.txt[CT_ARTIST], "Ana") && !p.has_txt[CT_SOURCE]);
   n = hex("0810ca0105", b);       // truncated: unreadable, ignored
   CHECK(cmdr_push_parse(b, n, &p) == 0);
 

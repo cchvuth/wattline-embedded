@@ -38,6 +38,8 @@ int cmdr_req_ok(const uint8_t *m, size_t n, uint64_t *type);
 size_t cmdr_send_uuid(uint8_t *out, const char *id);
 size_t cmdr_try_action(uint8_t *out, cmdr_action a);
 size_t cmdr_subscribe(uint8_t *out, const uint8_t *fields, size_t n);
+// ReqSubscribeVehicleData { subscribe_all }: every field the Commander has (the Bluetooth grid's, on Bluetooth alone)
+size_t cmdr_subscribe_all(uint8_t *out);
 size_t cmdr_api_status_req(uint8_t *out);   // 08 52 ea05 00
 size_t cmdr_trigger_push_req(uint8_t *out); // 08 30 da03 00
 
