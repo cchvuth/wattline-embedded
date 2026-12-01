@@ -1605,7 +1605,7 @@ static _Noreturn void aa_mcu_serve(const char *ip, const char *ssid, const char 
 #define HFP_KEEP_S 60
 #define HFP_KEPT 8
 static int hfp_fd[HFP_KEPT] = { -1, -1, -1, -1, -1, -1, -1, -1 };   /* each HFP link's socket, beside its child's */
-static int hfp_dropped, hfp_keep;
+static int hfp_dropped, hfp_keep, hfp_said;
 static int pj_session_live(void)   /* a projection session holds PJ_SESSION's lock (another process: aa serve, a helper) */
 {
 	int fd = open(PJ_SESSION, O_RDONLY | O_CLOEXEC);
@@ -1718,8 +1718,7 @@ static void profile_method(GDBusConnection *conn, const char *sender, const char
 			if (hand_fd(fd, extras[x].sock) && extras[x].dial) extra_retry(x, dev);
 		} else if (!strcmp(path, HFP_PATH)) {
 			if (hfp_dropped) {   /* a session's picture up: its calls are not for us (hfp_watch); (acked above: closed) */
-				static int said;
-				if (!said++) fprintf(stderr, "aa: phone %s HFP refused: a session is up\n", dev);
+				if (!hfp_said++) fprintf(stderr, "aa: phone %s HFP refused: a session is up\n", dev);
 				close(fd);
 				return;
 			}
@@ -2023,7 +2022,7 @@ static gboolean hfp_watch(gpointer user)
 	}
 	if (!live_since) live_since = now;
 	if (hfp_dropped || hfp_keep || now - live_since < HFP_DROP_S) return G_SOURCE_CONTINUE;
-	hfp_dropped = 1, dropped_at = now;
+	hfp_dropped = 1, dropped_at = now, hfp_said = 0;
 	int n = 0;
 	for (int i = 0; i < HFP_KEPT; i++) if (hfp_fd[i] >= 0) shutdown(hfp_fd[i], SHUT_RDWR), close(hfp_fd[i]), hfp_fd[i] = -1, n++;
 	fprintf(stderr, "aa: session up: %d HFP link%s shut, calls to the phone's other hands-free device\n", n, n == 1 ? "" : "s");

@@ -821,6 +821,8 @@ int main(int argc, char **argv)
 			w.gs[BS_STATOR_F] = -12;
 			dash_ui_settings(&s12);
 			bad |= shot(d, out, "grid-states", &w, -1);
+			clock_ms += 500; /* (a frame after: the layout as it stays, not only its first) */
+			bad |= shot(d, out, "grid-states-2", &w, -1);
 			dash_ui_settings(&st);
 		}
 		st.grid_bg = 20; /* the cards lighter (the settings' Widget background) */

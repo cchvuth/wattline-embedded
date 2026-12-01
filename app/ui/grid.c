@@ -88,6 +88,14 @@ static void pic_rect(int i, int r[4])
 	r[1] = 0, r[3] = PJ_PANEL_H;
 #endif
 }
+/* a press on the phone's picture when no widget took it (it lies over cards): the phone's, not theirs */
+static bool pic_hit(void)
+{
+	if (!gpj || gpj_i >= 0) return false;
+	lv_point_t p;
+	lv_indev_get_point(lv_indev_active(), &p);
+	return p.x >= gpj_r[0] && p.x < gpj_r[0] + gpj_r[2] && p.y >= gpj_r[1] && p.y < gpj_r[1] + gpj_r[3];
+}
 static bool press_moved(void)
 {
 	lv_point_t p;
@@ -411,13 +419,13 @@ static lv_obj_t *gopt(lv_obj_t *card, int i, int j, float x, float y, float w, f
 /* ---- a button's state, as the car reports it over Bluetooth: lit while it is on (a door open, the heater on, the gear it
  * sets); a button with choices lights the one the car is at. The functions with no state the Commander carries stay
  * plain. ---- */
-enum { AR_ON, AR_OFF, AR_EQ, AR_GE, AR_OPT, AR_MASSAGE_L, AR_MASSAGE_R };
+enum { AR_ON, AR_OFF, AR_EQ, AR_PAIR, AR_OPT, AR_MASSAGE_L, AR_MASSAGE_R }; /* AR_PAIR: v or v + 1 */
 static const struct { const char *group, *name; int8_t stat; uint8_t how; int16_t v; } act_rules[] = {
 	{"Open", "Trunk", BS_TRUNK, AR_ON, 0}, {"Open", "Frunk", BS_FRUNK, AR_ON, 0},
 	{"Open", "Front Left Door", BS_DOOR_FL, AR_ON, 0}, {"Open", "Front Right Door", BS_DOOR_FR, AR_ON, 0},
 	{"Open", "Rear Left Door", BS_DOOR_RL, AR_ON, 0}, {"Open", "Rear Right Door", BS_DOOR_RR, AR_ON, 0},
-	{"Autopilot", "Cruise Control", BS_AUTOPILOT, AR_EQ, 1}, {"Autopilot", "Autopilot", BS_AUTOPILOT, AR_GE, 2},
-	{"Autopilot", "Autopilot ON", BS_AUTOPILOT, AR_GE, 2}, {"Autopilot", "Follow Distance", BS_FOLLOW, AR_OPT, 0},
+	{"Autopilot", "Cruise Control", BS_AUTOPILOT, AR_EQ, 1}, {"Autopilot", "Autopilot", BS_AUTOPILOT, AR_PAIR, 2},
+	{"Autopilot", "Autopilot ON", BS_AUTOPILOT, AR_PAIR, 2}, {"Autopilot", "Follow Distance", BS_FOLLOW, AR_OPT, 0},
 	{"Heated Seats", "Toggle FL", BS_SEAT_FL, AR_ON, 0}, {"Heated Seats", "On/Off FL", BS_SEAT_FL, AR_ON, 0},
 	{"Heated Seats", "Toggle FR", BS_SEAT_FR, AR_ON, 0}, {"Heated Seats", "On/Off FR", BS_SEAT_FR, AR_ON, 0},
 	{"Heated Seats", "Toggle RL", BS_SEAT_RL, AR_ON, 0}, {"Heated Seats", "On/Off RL", BS_SEAT_RL, AR_ON, 0},
@@ -466,7 +474,7 @@ static bool act_lit(int r, int k, int j, const dash_state_t *s)
 	case AR_ON: return v != 0;
 	case AR_OFF: return v == 0;
 	case AR_EQ: return lroundf(v) == act_rules[r].v;
-	case AR_GE: return v >= act_rules[r].v;
+	case AR_PAIR: return lroundf(v) == act_rules[r].v || lroundf(v) == act_rules[r].v + 1; /* (as the stat: steering is 2, 3) */
 	case AR_OPT: return lroundf(v) == opt;
 	default: return false;
 	}
@@ -1062,12 +1070,12 @@ static void gw_set(int i, const dash_state_t *s)
 		int r = gv[i].rule;
 		gv[i].pend = s->press_pending >= ACT_COUNT + a->first && s->press_pending < ACT_COUNT + a->first + a->n;
 		bool opts = gv[i].t[2] != NULL, lit = !opts && act_lit(r, g->arg[0], -1, s);
-		if (!drag_on || drag_i != i) fill(gv[i].card, lit ? GRID_LIT : GRID_CTL);
+		if ((!drag_on || drag_i != i) && !lv_obj_has_state(gv[i].card, LV_STATE_PRESSED)) fill(gv[i].card, lit ? GRID_LIT : GRID_CTL);
 		if (gv[i].t[0]) text_color(gv[i].t[0], lit ? (z.w == 1 ? LIT : 0x999CD3FFu) : z.w == 1 ? WHITE : W54);
 		if (gv[i].t[1]) text_color(gv[i].t[1], lit ? LIT : WHITE);
 		for (int j = 0; opts && j < 4 && gv[i].t[2 + j]; j++) {
 			bool on = act_lit(r, g->arg[0], j, s);
-			fill(gv[i].t[2 + j], on ? GRID_LIT_OPT : 0xFF2A2A30u);
+			if (!lv_obj_has_state(gv[i].t[2 + j], LV_STATE_PRESSED)) fill(gv[i].t[2 + j], on ? GRID_LIT_OPT : 0xFF2A2A30u);
 			text_color(lv_obj_get_child(gv[i].t[2 + j], 0), on ? LIT : WHITE);
 		}
 		break;
@@ -1204,10 +1212,12 @@ static void gw_set(int i, const dash_state_t *s)
 		bool moved = set_text(gv[i].t[1], "%s", a);
 		text_color(gv[i].t[1], ALERT);
 		moved |= set_text(gv[i].t[2], "%s", b);
-		if (z.h == 2 && moved) { /* the amber ones under the red ones */
-			lv_obj_update_layout(gv[i].t[1]);
-			int32_t y = a[0] ? lv_obj_get_y(gv[i].t[1]) + lv_obj_get_height(gv[i].t[1]) : ri(gpad() + GG.ch * 0.18f);
-			if (lv_obj_get_y(gv[i].t[2]) != y) lv_obj_set_pos(gv[i].t[2], ri(gpad()), y);
+		if (z.h == 2) { /* the amber ones under the red ones (worked out when the words change) */
+			if (moved) {
+				lv_obj_update_layout(gv[i].t[1]);
+				int32_t y = a[0] ? lv_obj_get_y(gv[i].t[1]) + lv_obj_get_height(gv[i].t[1]) : ri(gpad() + GG.ch * 0.18f);
+				if (lv_obj_get_y(gv[i].t[2]) != y) lv_obj_set_pos(gv[i].t[2], ri(gpad()), y);
+			}
 		} else if (lv_obj_get_y(gv[i].t[2]) != ri(gpad() + GG.ch * 0.18f)) {
 			lv_obj_set_pos(gv[i].t[2], ri(gpad()), ri(gpad() + GG.ch * 0.18f));
 		}
@@ -1421,7 +1431,7 @@ static void edit_resume_tick(void) /* each frame, the grid shown or not */
 static void gw_stop_tap(lv_event_t *e)
 {
 	(void)e;
-	if (FRESH(dash_at, 700) || grid_edit) return; /* (its own target: a finger sliding off is a lost press, not a tap) */
+	if (FRESH(dash_at, 700) || grid_edit || pic_hit()) return; /* (its own target: a finger sliding off is a lost press) */
 	if ((aa_pending && aa_start_running()) || (aa_stopping && lv_tick_elaps(aa_stop_at) < AA_STOP_MS)) return;
 	aa_pending = false, aa_stopping = true, aa_stop_at = lv_tick_get();
 	save(DASH_AA_STOP);
@@ -1430,7 +1440,7 @@ static void gw_tap(lv_event_t *e)
 {
 	int i = (int)(intptr_t)lv_event_get_user_data(e);
 	if (FRESH(dash_at, 700) || i < 0 || i >= gw_n) return;
-	if (gpj && gpj_i < 0) return; /* the picture over the cards (no widget took it): a tap on it is the phone's */
+	if (pic_hit()) return; /* the picture over the cards (no widget took it): a tap on it is the phone's */
 	if (grid_swiped_at && lv_tick_elaps(grid_swiped_at) < 400) return; /* the end of a swipe, not a tap */
 	if (press_moved()) return; /* a flick that began on it (up, down, anywhere): no press */
 	if (grid_edit) {
@@ -1458,7 +1468,7 @@ static void gw_opt_tap(lv_event_t *e)
 {
 	int a = (int)(intptr_t)lv_event_get_user_data(e), i = a >> 8, j = a & 255;
 	if (grid_swiped_at && lv_tick_elaps(grid_swiped_at) < 400) return;
-	if (gpj && gpj_i < 0) return; /* (as gw_tap) */
+	if (pic_hit()) return; /* (as gw_tap) */
 	if (FRESH(dash_at, 700) || i < 0 || i >= gw_n || grid_edit) {
 		if (grid_edit && i >= 0 && i < gw_n) grid_menu(i);
 		return;
@@ -2048,7 +2058,7 @@ int dash_ui_bt_fields(uint8_t *out, int cap)
 		case GW_BATTERY: GF(35, 36, 37, 111, 112); if (big) GF(42, 43, 44, 49); break;
 		case GW_TYRES: GF(132, 133, 134, 135); break;
 		case GW_ACT: { /* its state's fields */
-			int r = gv[i].card ? gv[i].rule : act_rule(g->arg[0]);
+			int r = act_rule(g->arg[0]); /* (not gv[].rule: between an edit and the rebuild, the card is the last layout's) */
 			if (r >= 0 && act_rules[r].how == AR_MASSAGE_L) GF(130);
 			else if (r >= 0 && act_rules[r].how == AR_MASSAGE_R) GF(131);
 			else if (r >= 0) gfield_add(has, bt_stat_fields[act_rules[r].stat], 5);
