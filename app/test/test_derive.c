@@ -2,6 +2,7 @@
 // test/link_test.dart (its fake Commander, in process), on a fake monotonic clock.
 #include "../core/sched.h"
 #include "../core/panda.h"
+#include "../core/bt_stats_eval.h"
 #include "signals_gen.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -107,6 +108,31 @@ static bt_map_t bt_of(const long long (*kv)[2], int n) {
 }
 #define BT(car, ...) do { const long long kv_[][2] = {__VA_ARGS__}; bt_map_t m_ = bt_of(kv_, sizeof kv_ / sizeof *kv_); \
   car_from_bt(car, &m_, now); } while (0)
+
+// The Bluetooth grid's figures (core/bt_stats_eval.c): power from the pack's volts and amps (the current's sign
+// flipped: a draw positive), the route's floats by their wire type, a zigzagged temperature, the keys unique
+static void test_bt_stats(void) {
+  fresh();
+  BT(&C, {28, 38000}, {29, 999}, {41, 100});   // 380 V; zigzag 999 = -500: 50 A drawn; zigzag 100 = 50: 25 °C
+  float g[BS_COUNT];
+  bt_stats_eval(&C, g);
+  NEAR(g[BS_PACK_V], 380, 1e-3); NEAR(g[BS_PACK_A], 50, 1e-3); NEAR(g[BS_POWER], 19, 1e-3); NEAR(g[BS_CELL_TMAX], 25, 1e-3);
+  CHECK(isnan(g[BS_NAV_DIST]) && isnan(g[BS_VOLUME]));
+  bt_map_t m;
+  memset(&m, 0, sizeof m);
+  float f = 12.5f;
+  uint32_t w;
+  memcpy(&w, &f, sizeof w);
+  m.has[7] = 1, m.wt[7] = 5, m.v[7] = w;   // 12.5 miles, a float as the car's API sends it
+  car_from_bt(&C, &m, now);
+  bt_stats_eval(&C, g);
+  NEAR(g[BS_NAV_DIST], 12.5 * (C.kph ? 1.609344 : 1), 1e-3);
+  CHECK(bt_stat_find("power") == BS_POWER && bt_stat_find("nope") < 0);
+  bool unique = true;
+  for (int a = 0; a < BS_COUNT; a++)
+    for (int b = a + 1; b < BS_COUNT; b++) unique &= bt_stats[a].key && bt_stats[b].key && strcmp(bt_stats[a].key, bt_stats[b].key);
+  CHECK(unique);
+}
 
 static int group_of(unsigned id) {
   for (int g = 0; g < kGroupCount; g++) for (int i = 0; i < kSparse[g].n; i++) if (kSparse[g].ids[i] == id) return g;
@@ -979,6 +1005,7 @@ int main(void) {
   test_bt_soc_fallback();
   test_capture();
   test_bt_tyres_cabin();
+  test_bt_stats();
   test_km_pick();
   test_buckles_fans();
   test_g();

@@ -5,6 +5,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "../core/bt_stats.h"
 
 typedef enum { DASH_CAR_Y7, DASH_CAR_Y5, DASH_CAR_YL, DASH_CAR_3 } dash_car_t;
 
@@ -35,6 +36,10 @@ typedef enum {
 } dash_bt_t;
 
 typedef enum { GRIP_NONE, GRIP_SLIPPERY, GRIP_HELD } dash_grip_t; /* ice blue, amber */
+
+/* The Bluetooth grid's text, in core/cmdr_msg.h's CT_* order: the car's place, the media's artist, title, source,
+ * station, and the phone's name on Bluetooth audio. */
+enum { DS_PLACE, DS_ARTIST, DS_TITLE, DS_SOURCE, DS_STATION, DS_A2DP, DS_TXT };
 
 typedef struct {
 	/* Links. live: any car stream (WiFi or the Commander's Bluetooth); wifi_live: the WiFi CAN stream. */
@@ -150,6 +155,10 @@ typedef struct {
 	float arrive_range, range_drop;  /* range at arrival and what the route takes of it; NAN none */
 	float arrive_pct, pct_drop;      /* battery at arrival; NAN none */
 	float arrive_kwh;                /* shown in place of arrive_pct when that is unknown; NAN none */
+
+	/* The Bluetooth grid (docs/GRID.md): every core/bt_stats.h figure (NAN: none) and the push's text ("" none). */
+	float gs[BS_COUNT];
+	char gtxt[DS_TXT][64];
 } dash_state_t;
 
 void dash_state_blank(dash_state_t *s); /* everything unknown, nothing lit */

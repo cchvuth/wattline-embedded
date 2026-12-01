@@ -63,7 +63,10 @@ static void fields(bt_map_t *m, const uint8_t *d, size_t n) {
   pb_in in = {d, n, 0};
   pb_val v;
   while (pb_next(&in, &v) == 1)
-    if (v.field < BT_FIELDS) m->has[v.field] = 1, m->is_int[v.field] = v.wt == 0, m->v[v.field] = (int64_t)v.v;
+    if (v.field < BT_FIELDS) {
+      m->has[v.field] = 1, m->is_int[v.field] = v.wt == 0, m->wt[v.field] = (uint8_t)v.wt, m->v[v.field] = (int64_t)v.v;
+      if (v.wt == 5) { uint32_t w; memcpy(&w, &v.f, sizeof w); m->v[v.field] = w; }   // a float's bits (bt_stats reads them)
+    }
 }
 
 static dash_bt_t link_of(const cmdr_t *c) {
@@ -122,6 +125,7 @@ void cmdr_hook_sync(car_t *car, const link_t *l, bt_view_t *bt, int64_t now) {
   bt->car_link = pub.car_link;
   bt->push_count = pub.push_count;
   bt->dest = pub.has_dest && pub.dest[0] ? pub.dest : NULL;
+  for (int t = 0; t < CMDR_TXT; t++) bt->txt[t] = pub.has_txt[t] && pub.txt[t][0] ? pub.txt[t] : NULL;
   bt->nav_minutes = pub.has_minutes ? pub.minutes : NAN;
   bt->nav_miles = pub.has_miles ? pub.miles : NAN;
   bt->nav_arrive_pct = pub.has_arrive ? pub.arrive_pct : NAN;

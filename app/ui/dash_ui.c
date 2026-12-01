@@ -5730,4 +5730,5 @@ void dash_state_blank(dash_state_t *s)
 	for (int i = 0; i < 3; i++) s->cabin_c[i] = NAN;
 	for (int i = 0; i < 4; i++) s->brake_temp_c[i] = NAN;
 	s->route_len = s->route_kwh = s->arrive_range = s->range_drop = s->arrive_pct = s->pct_drop = s->arrive_kwh = NAN;
+	for (int i = 0; i < BS_COUNT; i++) s->gs[i] = NAN;
 }

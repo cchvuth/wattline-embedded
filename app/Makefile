@@ -12,7 +12,7 @@ test:
 	@$(GEN_SIGNALS)
 	$(CC) $(HOSTFLAGS) -Ibuild -o build/test_decode build/test_decode.c -lm && build/test_decode
 	$(CC) $(HOSTFLAGS) -o build/test_panda test/test_panda.c core/panda.c && build/test_panda
-	$(CC) $(HOSTFLAGS) -Ibuild -o build/test_derive test/test_derive.c core/derive.c core/sched.c core/panda.c -lm && build/test_derive
+	$(CC) $(HOSTFLAGS) -Ibuild -o build/test_derive test/test_derive.c core/derive.c core/sched.c core/panda.c core/bt_stats.c core/bt_stats_eval.c -lm && build/test_derive
 	$(CC) $(HOSTFLAGS) -Ibuild -o build/test_bright test/test_bright.c app/bright.c app/conf.c core/derive.c core/sched.c core/panda.c -lm && build/test_bright
 	$(CC) $(HOSTFLAGS) -DLV_CONF_INCLUDE_SIMPLE -Iport/sim -Ithird_party/lvgl-9.6.0 -Ithird_party/lvgl-9.6.0/src -Ibuild \
 	  -o build/test_settings test/test_settings.c app/settings.c app/conf.c core/derive.c core/sched.c core/panda.c -lm && build/test_settings

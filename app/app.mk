@@ -13,8 +13,8 @@ LVGL := third_party/lvgl-9.6.0
 LVGL_SRC := $(shell find $(LVGL)/src -name '*.c')
 UI_SRC := ui/dash_ui.c $(UI_GEN)/assets.c $(UI_GEN)/aa_icon.c ui/gen/roboto.c
 APP_SRC := app/dash.c app/conf.c app/bridge.c app/log.c app/bright.c app/actions.c app/pair.c app/settings.c app/record.c app/wifi.c \
-  core/panda.c core/derive.c core/sched.c core/cmdr_msg.c core/pb.c   # cmdr_msg: the actions' labels, every build
-APP_H := app/app.h app/actions.h app/pair.h app/settings.h app/record.h core/state.h core/sched.h core/panda.h core/cmdr_msg.h \
+  core/panda.c core/derive.c core/sched.c core/cmdr_msg.c core/pb.c core/bt_stats.c core/bt_stats_eval.c   # cmdr_msg: the actions' labels, every build
+APP_H := app/app.h app/actions.h app/pair.h app/settings.h app/record.h core/state.h core/sched.h core/panda.h core/cmdr_msg.h core/bt_stats.h core/bt_stats_eval.h \
   ui/dash_state.h ui/dash_ui.h ui/project_region.h build/signals_gen.h build/car_actions_gen.h
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
 CMDR ?= 0

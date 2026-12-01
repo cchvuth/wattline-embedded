@@ -17,7 +17,8 @@ extern const car_type_t kCars[CAR_COUNT];
 
 // A Commander push: field number -> value (only ints are read; has[] alone counts for viaBt).
 enum { BT_FIELDS = 160 };   // up to the cabin's 159
-typedef struct { uint8_t has[BT_FIELDS], is_int[BT_FIELDS]; int64_t v[BT_FIELDS]; } bt_map_t;
+// wt: the wire type (0 varint, 1 a double's 64 bits, 5 a float's 32, in v as they came)
+typedef struct { uint8_t has[BT_FIELDS], is_int[BT_FIELDS], wt[BT_FIELDS]; int64_t v[BT_FIELDS]; } bt_map_t;
 
 typedef struct {
   // Times the derivations hold, configurable (nothing hard-coded in the logic).

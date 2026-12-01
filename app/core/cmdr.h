@@ -92,6 +92,8 @@ typedef struct {
   uint64_t last_status, sub_status;
   int has_dest, has_miles, has_minutes, has_arrive, has_recirc, has_massage_l, has_massage_r;
   char dest[128];
+  int has_txt[CMDR_TXT];
+  char txt[CMDR_TXT][CMDR_TXT_LEN];
   float miles, minutes, arrive_pct;
   uint64_t recirc, massage_l, massage_r;
   unsigned push_count;

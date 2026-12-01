@@ -49,6 +49,7 @@ const char *const cmdr_statuses[9] = {"ok", "invalid security scheme", "invalid 
 const uint8_t cmdr_lean_fields[7] = {6, 7, 8, 9, 101, 130, 131};
 // _wifiLacks + Panda.btFields + Panda.btTraceFields (lib/panda.dart), + the Dash's 24 display_brightness, then the
 // CMDR_NEWER fields last (Commander._newer).
+const uint8_t cmdr_txt_field[CMDR_TXT] = {3, 13, 14, 15, 17, 18};   // place, artist, title, source, station, A2DP name
 const uint8_t cmdr_all_fields[57] = {6, 7, 8, 9, 101, 27, 32, 34, 35, 36, 37, 42, 43, 44, 49,
                                      51, 53, 61, 62, 63, 64, 65, 66, 98, 80, 81, 82, 85, 105, 106, 107,
                                      108, 110, 111, 112, 113, 114, 115, 116, 117, 118, 28, 29, 77, 78, 24,
@@ -170,6 +171,15 @@ int cmdr_push_parse(const uint8_t *d, size_t n, cmdr_push *p) {
     memcpy(p->dest, v.p, k);
     p->dest[k] = 0;
     p->has_dest = 1;
+  }
+  for (int t = 0; t < CMDR_TXT; t++) {
+    p->has_txt[t] = 0;
+    if (pb_get(b, bn, cmdr_txt_field[t], &v) != 1 || v.wt != 2) continue;
+    size_t k = v.len < CMDR_TXT_LEN - 1 ? v.len : CMDR_TXT_LEN - 1;
+    if (k < v.len) while (k && (v.p[k] & 0xc0) == 0x80) k--; // cut on a UTF-8 boundary
+    memcpy(p->txt[t], v.p, k);
+    p->txt[t][k] = 0;
+    p->has_txt[t] = 1;
   }
   if (pb_get(b, bn, 7, &v) == 1 && v.wt == 5) p->miles = v.f, p->has_miles = 1;
   if (pb_get(b, bn, 8, &v) == 1 && v.wt == 5) p->minutes = v.f, p->has_minutes = 1;

@@ -53,6 +53,12 @@ extern const uint8_t cmdr_lean_fields[7];
 enum { CMDR_NEWER = 7, CMDR_LEAN_NEWER = 2 };
 extern const uint8_t cmdr_all_fields[57];
 
+// The push's text fields beside the destination (the Bluetooth grid's media and place): field numbers in
+// cmdr_txt_field[], each kept as the latest pushed (proto3 optional: an explicit "" clears it).
+enum { CT_PLACE, CT_ARTIST, CT_TITLE, CT_SOURCE, CT_STATION, CT_A2DP, CMDR_TXT };
+enum { CMDR_TXT_LEN = 96 };
+extern const uint8_t cmdr_txt_field[CMDR_TXT];
+
 // A push (notification on push-enhapi, in the clear).
 typedef struct {
   int kind; // 16 vehicle data, 8 device connection, 0 other or unreadable
@@ -61,6 +67,8 @@ typedef struct {
   size_t data_len;
   int has_dest, has_miles, has_minutes, has_arrive, has_recirc, has_massage_l, has_massage_r;
   char dest[128];   // "" = no destination
+  int has_txt[CMDR_TXT];
+  char txt[CMDR_TXT][CMDR_TXT_LEN];
   float miles, minutes, arrive_pct;
   uint64_t recirc, massage_l, massage_r;  // 101; 130/131: the seats' massage (low 7 bits the mode as pressed)
   // kind 8: device type (64 the Dash, 1 a phone) and connected (1), gone (0), no change (-1).

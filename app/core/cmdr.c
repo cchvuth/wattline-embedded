@@ -113,6 +113,7 @@ static void dialling(cmdr_t *c, cmdr_state s, const char *why) {
 static void clear_nav(cmdr_t *c) {
   c->has_dest = c->has_miles = c->has_minutes = c->has_arrive = c->has_recirc = c->has_massage_l = c->has_massage_r = 0;
   c->dest[0] = 0;
+  memset(c->has_txt, 0, sizeof c->has_txt);
 }
 
 static void teardown(cmdr_t *c) {
@@ -451,6 +452,8 @@ void cmdr_on_push(cmdr_t *c, const uint8_t *d, size_t n) {
     c->has_dest = p.dest[0] != 0;
     memcpy(c->dest, p.dest, sizeof c->dest);
   }
+  for (int t = 0; t < CMDR_TXT; t++)
+    if (p.has_txt[t]) c->has_txt[t] = p.txt[t][0] != 0, memcpy(c->txt[t], p.txt[t], sizeof c->txt[t]);
   if (p.has_miles) c->miles = p.miles, c->has_miles = 1;
   if (p.has_minutes) c->minutes = p.minutes, c->has_minutes = 1;
   if (p.has_arrive) c->arrive_pct = p.arrive_pct, c->has_arrive = 1;

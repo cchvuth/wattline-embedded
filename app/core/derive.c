@@ -559,7 +559,7 @@ void car_from_bt(car_t *c, const bt_map_t *push, int64_t now) {
     return;
   }
   for (int f = 0; f < BT_FIELDS; f++)
-    if (push->has[f]) { c->p.bt.has[f] = 1; c->p.bt.is_int[f] = push->is_int[f]; c->p.bt.v[f] = push->v[f]; }
+    if (push->has[f]) { c->p.bt.has[f] = 1; c->p.bt.is_int[f] = push->is_int[f]; c->p.bt.wt[f] = push->wt[f]; c->p.bt.v[f] = push->v[f]; }
   c->p.bt_up = true;
   if (c->wifi_live) return;   // WiFi first: kept, applied once WiFi stops
   car_apply_bt(c, now);

@@ -7,7 +7,7 @@ LVGL := third_party/lvgl-9.6.0
 LVGL_SRC := $(shell find $(LVGL)/src -name '*.c')
 UI_SRC := ui/dash_ui.c ui/scenes.c $(UI_GEN)/assets.c $(UI_GEN)/aa_icon.c ui/gen/roboto.c
 # the actions' table (the car panel's buttons): the app's own builds have it already (app.mk APP_SRC)
-UI_CORE := core/cmdr_msg.c core/pb.c
+UI_CORE := core/cmdr_msg.c core/pb.c core/bt_stats.c
 $(BUILD)/host/core/cmdr_msg.o $(BUILD)/arm-ui/core/cmdr_msg.o: core/cmdr_msg.h build/car_actions_gen.h
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
 

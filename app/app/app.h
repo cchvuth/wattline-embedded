@@ -2,6 +2,7 @@
 // core/ (sched, panda, derive) keeps the car state, bridge.c turns it into what the UI shows.
 #pragma once
 #include "../core/sched.h"
+#include "../core/cmdr_msg.h"
 #include "../ui/dash_state.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -54,6 +55,7 @@ typedef struct {
   unsigned push_count;
   int64_t until;                // what its icon counts down to (CLOCK_MONOTONIC ms), or -1
   const char *dest;             // NULL: none
+  const char *txt[CMDR_TXT];    // the push's other text (cmdr_msg.h CT_*), NULL: none
   double nav_minutes, nav_miles, nav_arrive_pct;   // NAN: none
   int recirc_mode;              // -1: none
   int massage_l, massage_r;     // fields 130/131 (low 7 bits the mode as pressed), -1: none

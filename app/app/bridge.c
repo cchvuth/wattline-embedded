@@ -1,6 +1,7 @@
 // The car state (core/state.h) as the dash shows it (ui/dash_state.h), deciding what lib/main.dart and
 // lib/widgets.dart (1.3.0) decide: which link gates what, unknowns, the derived figures. What the UI itself gates
 // (live / wifi_live on the lamps, chips, cue, g-meter...) is passed through as the app's value.
+#include "../core/bt_stats_eval.h"
 #include "app.h"
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,7 @@ void bt_view_none(bt_view_t *b) {
   b->push_count = 0;
   b->until = -1;
   b->dest = NULL;
+  for (int t = 0; t < CMDR_TXT; t++) b->txt[t] = NULL;
   b->nav_minutes = b->nav_miles = b->nav_arrive_pct = NAN;
   b->recirc_mode = b->massage_l = b->massage_r = -1;
 }
@@ -243,4 +245,8 @@ void bridge_fill(dash_state_t *s, const car_t *c, const link_t *l, const bt_view
   s->co2_ppm = (int16_t)c->co2ppm;   // the UI blanks it off WiFi, its slot kept
 
   route(s, c, bt, in);
+
+  // The Bluetooth grid's figures and text (docs/GRID.md)
+  bt_stats_eval(c, s->gs);
+  for (int t = 0; t < DS_TXT; t++) text(s->gtxt[t], sizeof s->gtxt[t], bt->txt[t]);
 }
