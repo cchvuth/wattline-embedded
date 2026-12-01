@@ -753,7 +753,7 @@ int main(int argc, char **argv)
 			"stat:4x2:power;combo:2x2:soc,range,pack_left;trip:2x1:0;trip:2x2:2;nav:2x1;media:2x1;clock:1x1;links:1x1;"
 			"trip:4x2:1;nav:4x2;media:4x2;speed:4x2;"
 			"power:4x2;battery:4x2;battery:1x1;tyres:1x1;tyres:2x2;warn:2x1;warn:4x2;clock:2x1;proj:1x1;proj:2x1;proj:2x2;links:2x1";
-		dash_settings_t st = {.minor_figures = true, .grid_mode = DASH_GRID_ALWAYS, .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}};
+		dash_settings_t st = {.minor_figures = true, .grid_mode = DASH_GRID_ALWAYS, .grid_bg = 5, .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}};
 		snprintf(st.grid, sizeof st.grid, "%s", all);
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-sizes-1", &s, DASH_VIEW_DASH);
@@ -790,6 +790,11 @@ int main(int argc, char **argv)
 		st.grid[0] = 0;
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-default", &s, -1);
+		st.grid_bg = 20; /* the cards lighter (the settings' Widget background) */
+		dash_ui_settings(&st);
+		bad |= shot(d, out, "grid-bg-20", &s, -1);
+		st.grid_bg = 5;
+		dash_ui_settings(&st);
 		{ /* drag and drop: a long press on the speedometer (the edit mode), then dragged onto the battery: it takes its place */
 			lv_obj_t *gr = dash_ui_grid(); /* the grid's own layer (the dash stays under it) */
 			lv_obj_t *sp = find_shown_label(gr, "km/h"), *bat = find_shown_label(gr, "282 km");

@@ -83,7 +83,7 @@ static float split_x;             /* the split's card's left edge (the ring left
 /* the settings as last handed over (dash_ui_settings); the screen's edits go back through save() */
 static dash_settings_t ST = {.minor_figures = true, .brightness_pct = 80, .follow_car = true, .unit_miles = -1, .unit_f = -1, .unit_psi = -1,
 			      .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G},
-			      .grid_mode = DASH_GRID_BT};
+			      .grid_mode = DASH_GRID_BT, .grid_bg = 5};
 
 /* what this unit is called in its own texts: the Dash, or the phone layout's screen */
 #if DASH_PHONE_LAYOUT
@@ -2784,7 +2784,7 @@ static lv_obj_t *tip, *snack, *snack_wheel, *snack_text;
 static lv_obj_t *project, *project_video, *pj_hint, *pj_gear, *pj_bar, *pj_bar_fill, *pj_soc, *pj_cold, *pj_range,
 	*pj_belt, *pj_grip, *pj_info, *pj_exit;
 static lv_obj_t *panel, *panel_msg, *settings, *set_dlg, *set_status, *set_step, *set_wheel, *set_sw[14], *set_car_btn[6], *set_slider, *set_bl_note, *set_offset, *set_offset_note, *net_list, *near_list, *net_edit, *net_ta[2],
-	*net_kb, *net_err, *set_bt_line, *set_wifi_line, *set_net_line, *set_car_ask, *set_tz_btn, *set_host_l, *set_grid_btn;
+	*net_kb, *net_err, *set_bt_line, *set_wifi_line, *set_net_line, *set_car_ask, *set_tz_btn, *set_host_l, *set_grid_btn, *set_grid_bg_btn;
 enum { HOST_SLOT = -2 }; /* edit_slot: the editor holds the Panda's address, not a network */
 static lv_timer_t *tip_timer;
 
@@ -3712,6 +3712,18 @@ static void grid_look(void)
 	static const char *const w[3] = {[DASH_GRID_OFF] = "Off", [DASH_GRID_BT] = "Bluetooth only", [DASH_GRID_ALWAYS] = "Always"};
 	set_text(lv_obj_get_child(set_grid_btn, 0), "%s", w[ST.grid_mode >= 0 && ST.grid_mode <= 2 ? ST.grid_mode : DASH_GRID_BT]);
 }
+/* the grid's cards' white: 0, 5, 10, 15, 20, 30 % (a tap, the next) */
+static void grid_bg_look(void) { set_text(lv_obj_get_child(set_grid_bg_btn, 0), "%d %%", ST.grid_bg); }
+static void grid_bg_tap(lv_event_t *e)
+{
+	(void)e;
+	static const int step[] = {0, 5, 10, 15, 20, 30};
+	int k = 0;
+	while (k < 6 && step[k] <= ST.grid_bg) k++;
+	ST.grid_bg = step[k % 6];
+	grid_bg_look();
+	save(DASH_SETTINGS_SAVE);
+}
 static void grid_mode_tap(lv_event_t *e)
 {
 	(void)e;
@@ -4360,6 +4372,7 @@ static void settings_build(void)
 	set_tz_btn = button_row(c, text_block(c, "Time zone", "The arrival and charge clocks, summer time included"), "UTC", tz_tap, cw);
 	set_grid_btn = button_row(c, text_block(c, "Widget grid", "Your own widgets on four rows, for driving on Bluetooth alone (ScanMyTesla mode off). A long press on it edits them"),
 				  "Bluetooth only", grid_mode_tap, cw); /* (its widest word: the row's text sized round it) */
+	set_grid_bg_btn = button_row(c, text_block(c, "Widget background", "How light the widgets' cards are over the black"), "30 %", grid_bg_tap, cw);
 	/* the networks, two columns across the page: the status and the saved ones; what is in range (settings_fill_nets) */
 	float nw = w - xp - pad, ncw = (nw - PB(32)) / 2;
 	c = set_page[3];
@@ -4804,6 +4817,7 @@ void dash_ui_show(int v)
 		if (set_tab == 3) save(DASH_NET_SCAN); /* opened on the Network tab: a fresh Nearby list */
 		tz_look();
 		grid_look();
+		grid_bg_look();
 		set_text(set_host_l, "Panda: %s:%d", ST.panda_host, ST.panda_port);
 	}
 	if (v == DASH_VIEW_NETWORK) {

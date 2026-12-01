@@ -68,7 +68,9 @@ static bool press_moved(void)
 }
 static void grid_bar_at(bool top);
 
-#define GRID_CARD 0x0DFFFFFFu /* white at 5 %: a card over the black, not a panel */
+/* the cards' white over the black: the settings' % (5 at first), a card, not a panel */
+#define GRID_TRACK 0x2EFFFFFFu /* a gauge's and a bar's track: white at 18 %, over the card */
+#define GRID_CARD ((uint32_t)(ST.grid_bg < 0 ? 0 : ST.grid_bg > 30 ? 30 : ST.grid_bg) * 255 / 100 << 24 | 0xFFFFFFu)
 #define GRID_EDGE 0xFF2C2C32u
 
 /* ---- the layout's text: "type:size:arg,arg,arg" widgets, ';' between; a stat by its key, an action by its
@@ -296,8 +298,8 @@ static lv_obj_t *garc(lv_obj_t *card, float side, float lo, float hi, uint32_t c
 	float w = side * 0.08f;
 	lv_obj_set_style_arc_width(a, ri(w), LV_PART_MAIN);
 	lv_obj_set_style_arc_width(a, ri(w), LV_PART_INDICATOR);
-	lv_obj_set_style_arc_color(a, rgb(0xFF333338u), LV_PART_MAIN);
-	lv_obj_set_style_arc_opa(a, LV_OPA_COVER, LV_PART_MAIN);
+	lv_obj_set_style_arc_color(a, rgb(GRID_TRACK), LV_PART_MAIN); /* (translucent: seen on any card's white) */
+	lv_obj_set_style_arc_opa(a, opa(GRID_TRACK), LV_PART_MAIN);
 	lv_obj_set_style_arc_color(a, rgb(c), LV_PART_INDICATOR);
 	lv_obj_set_style_arc_opa(a, LV_OPA_COVER, LV_PART_INDICATOR);
 	lv_obj_set_style_arc_rounded(a, true, LV_PART_MAIN);
@@ -312,8 +314,8 @@ static lv_obj_t *gbar(lv_obj_t *card, float w, float h, float lo, float hi)
 	lv_obj_set_size(b, ri(w), ri(h));
 	lv_bar_set_range(b, (int32_t)(lo * 10), (int32_t)(hi * 10));
 	if (lo < 0) lv_bar_set_mode(b, LV_BAR_MODE_SYMMETRICAL);
-	lv_obj_set_style_bg_color(b, rgb(0xFF333338u), LV_PART_MAIN);
-	lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(b, rgb(GRID_TRACK), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(b, opa(GRID_TRACK), LV_PART_MAIN);
 	lv_obj_set_style_bg_color(b, rgb(ACCENT), LV_PART_INDICATOR);
 	lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_INDICATOR);
 	lv_obj_set_style_radius(b, ri(h / 2), LV_PART_MAIN);
@@ -989,7 +991,7 @@ static void grid_show_page(int p)
 static void grid_rebuild(void)
 {
 	char key[sizeof grid_built];
-	snprintf(key, sizeof key, "%d|%d|%s", GG.cols, S.kph, ST.grid);
+	snprintf(key, sizeof key, "%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, ST.grid);
 	if (!strcmp(key, grid_built)) return;
 	snprintf(grid_built, sizeof grid_built, "%s", key);
 	if (ST.grid[0]) grid_parse(ST.grid);
@@ -1065,7 +1067,7 @@ static void gw_tap(lv_event_t *e)
 	}
 	case GW_LINKS: dash_ui_show(DASH_VIEW_SETTINGS); break;
 	case GW_TRIP: gw[i].arg[0] = (int16_t)((gw[i].arg[0] + 1) % TRIPS); grid_text(ST.grid, sizeof ST.grid), save(DASH_SETTINGS_SAVE),
-		snprintf(grid_built, sizeof grid_built, "%d|%d|%s", GG.cols, S.kph, ST.grid); break; /* the next period (kept, not rebuilt) */
+		snprintf(grid_built, sizeof grid_built, "%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, ST.grid); break; /* the next period (kept, not rebuilt) */
 	default: break;
 	}
 }

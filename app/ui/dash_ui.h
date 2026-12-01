@@ -56,6 +56,7 @@ typedef struct {
 	char slots[12][56];       /* the dash's twelve buttons (each side's six, the left first): "" its own, else the car panel
 	                           * action put there ("Group|Name", car_actions.dart homeSlots) */
 	int grid_mode;            /* the Bluetooth grid (docs/GRID.md): DASH_GRID_* */
+	int grid_bg;              /* its cards' white over the black, % (0..30; 5 at first) */
 	char grid[1600];          /* its widgets, in order ("" the default set): ui/grid.c's text */
 	char trip[200];           /* its trips' counts, kept across restarts (ui/grid.c's text; "" none yet) */
 } dash_settings_t;
