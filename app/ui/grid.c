@@ -108,9 +108,8 @@ static void gedge(int i);
 #define GRID_TRACK 0x2EFFFFFFu /* a gauge's and a bar's track: white at 18 %, over the card */
 #define GRID_CARD ((uint32_t)(ST.grid_bg < 0 ? 0 : ST.grid_bg > 30 ? 30 : ST.grid_bg) * 255 / 100 << 24 | 0xFFFFFFu)
 #define GRID_EDGE 0xFF2C2C32u
-/* "on" without glare at night: the accent as a dim tint under light blue words, never a bright fill */
-#define GRID_LIT 0x384EA1FFu     /* a lit button's card: the accent at 22 % over the black */
-#define GRID_LIT_OPT 0x664EA1FFu /* a lit choice, the edit mode's Done: at 40 % */
+/* "on" without glare at night: never a bright fill */
+#define GRID_LIT_OPT 0x664EA1FFu /* the edit mode's Done: the accent at 40 % */
 /* a button's card: 7 points lighter than the figures' (it reads as a thing to press), whatever their setting */
 #define GRID_CTL ((uint32_t)((ST.grid_bg < 0 ? 0 : ST.grid_bg > 30 ? 30 : ST.grid_bg) + 7) * 255 / 100 << 24 | 0xFFFFFFu)
 
@@ -449,6 +448,7 @@ static const struct { const char *group, *name; int8_t stat; uint8_t how; int16_
 	{"Gear Shift", "Set to N", BS_GEAR, AR_EQ, 'N'}, {"Gear Shift", "Set to D", BS_GEAR, AR_EQ, 'D'},
 	{"Lock / Unlock", "Toggle", BS_LOCKED, AR_ON, 0}, {"Lock / Unlock", "Lock", BS_LOCKED, AR_ON, 0},
 };
+static bool act_multi(int r) { return r >= 0 && (act_rules[r].how == AR_OPT || act_rules[r].how == AR_MASSAGE_L || act_rules[r].how == AR_MASSAGE_R); }
 static int act_rule(int k)
 {
 	for (int r = 0; r < (int)(sizeof act_rules / sizeof *act_rules); r++)
@@ -564,17 +564,19 @@ static void gw_build(int i)
 			lv_obj_set_style_text_align(gv[i].t[0], LV_TEXT_ALIGN_CENTER, 0);
 			lv_obj_set_width(gv[i].t[0], ri(W - p));
 			lv_label_set_long_mode(gv[i].t[0], LV_LABEL_LONG_MODE_WRAP);
-			lv_obj_center(gv[i].t[0]);
+			align(gv[i].t[0], LV_ALIGN_CENTER, 0, gv[i].rule >= 0 ? -ri(GG.ch * 0.08f) : 0); /* (room for its state under it) */
 		} else {
 			gv[i].t[0] = gcap(c);
 			lv_label_set_text(gv[i].t[0], gupper(a->group));
 			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
-			gv[i].t[1] = glabel(c, MEDIUM, z.h == 2 ? 0.26f : 0.24f, WHITE);
+			/* (the 2x1: under its group, two lines at most with its state under them) */
+			gv[i].t[1] = glabel(c, MEDIUM, z.h == 2 ? 0.26f : 0.2f, WHITE);
 			lv_label_set_text(gv[i].t[1], a->name);
 			lv_obj_set_width(gv[i].t[1], ri(W - 2 * p));
 			lv_label_set_long_mode(gv[i].t[1], LV_LABEL_LONG_MODE_WRAP);
-			align(gv[i].t[1], z.h == 2 && a->n > 1 ? LV_ALIGN_TOP_LEFT : LV_ALIGN_LEFT_MID, ri(p),
-			      z.h == 2 && a->n > 1 ? ri(p + GG.ch * 0.16f) : ri(GG.ch * 0.05f));
+			bool top = z.h == 1 || a->n > 1;
+			align(gv[i].t[1], top ? LV_ALIGN_TOP_LEFT : LV_ALIGN_LEFT_MID, ri(p),
+			      top ? ri(p + GG.ch * (z.h == 1 ? 0.19f : 0.16f)) : gv[i].rule >= 0 ? -ri(GG.ch * 0.04f) : ri(GG.ch * 0.05f));
 			if (z.h == 2 && a->n > 1) { /* its options as buttons, in one row, big enough for a finger on the move */
 				int n = a->n < 4 ? a->n : 4;
 				float g8 = p * 0.6f, bw = (W - 2 * p - (n - 1) * g8) / n, bh = GG.ch * 0.45f;
@@ -583,6 +585,22 @@ static void gw_build(int i)
 					const char *colon = strstr(w, ": ");
 					gv[i].t[2 + j] = gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, colon ? colon + 2 : w);
 				}
+			}
+		}
+		if (gv[i].rule >= 0) { /* its state under its name: a dash (on / off), or a word (one of more states) */
+			lv_obj_t *nm = gv[i].t[z.w == 1 ? 0 : 1];
+			lv_obj_update_layout(c);
+			lv_align_t at = z.w == 1 ? LV_ALIGN_OUT_BOTTOM_MID : LV_ALIGN_OUT_BOTTOM_LEFT;
+			if (act_multi(gv[i].rule)) {
+				gv[i].t[6] = label(c, gf_min(MEDIUM, 0.16f, 15), ACCENT);
+				lv_label_set_text(gv[i].t[6], "");
+				lv_obj_align_to(gv[i].t[6], nm, at, 0, ri(GG.ch * 0.02f));
+			} else {
+				gv[i].t[6] = box(c);
+				lv_obj_set_size(gv[i].t[6], ri(GG.ch * 0.2f), ri(fmaxf(GG.ch * 0.035f, 3)));
+				lv_obj_set_style_radius(gv[i].t[6], LV_RADIUS_CIRCLE, 0);
+				fill(gv[i].t[6], W38);
+				lv_obj_align_to(gv[i].t[6], nm, at, 0, ri(GG.ch * 0.06f));
 			}
 		}
 		break;
@@ -1064,20 +1082,24 @@ static void gw_set(int i, const dash_state_t *s)
 		gbar_set(gv[i].bar, isnan(v) ? NAN : v, 1, col, flow(st));
 		break;
 	}
-	case GW_ACT: { /* lit as the car is: a dim blue tint, light blue words (no bright fill: the night); its press out: the
-	               * accent edge */
+	case GW_ACT: { /* its state under its name: the dash grey (off) or blue (on); a word in blue for one of more states;
+	               * a choice's word blue at the car's; its press out: the accent edge. No fill: nothing bright at night */
 		const cmdr_car_act *a = &cmdr_car_acts[g->arg[0]];
 		int r = gv[i].rule;
 		gv[i].pend = s->press_pending >= ACT_COUNT + a->first && s->press_pending < ACT_COUNT + a->first + a->n;
-		bool opts = gv[i].t[2] != NULL, lit = !opts && act_lit(r, g->arg[0], -1, s);
-		if ((!drag_on || drag_i != i) && !lv_obj_has_state(gv[i].card, LV_STATE_PRESSED)) fill(gv[i].card, lit ? GRID_LIT : GRID_CTL);
-		if (gv[i].t[0]) text_color(gv[i].t[0], lit ? (z.w == 1 ? LIT : 0x999CD3FFu) : z.w == 1 ? WHITE : W54);
-		if (gv[i].t[1]) text_color(gv[i].t[1], lit ? LIT : WHITE);
-		for (int j = 0; opts && j < 4 && gv[i].t[2 + j]; j++) {
-			bool on = act_lit(r, g->arg[0], j, s);
-			if (!lv_obj_has_state(gv[i].t[2 + j], LV_STATE_PRESSED)) fill(gv[i].t[2 + j], on ? GRID_LIT_OPT : 0xFF2A2A30u);
-			text_color(lv_obj_get_child(gv[i].t[2 + j], 0), on ? LIT : WHITE);
+		int on = -1; /* the choice the car is at (-1 none) */
+		for (int j = 0; j < a->n && on < 0; j++)
+			if (act_lit(r, g->arg[0], j, s)) on = j;
+		if (gv[i].t[6] && act_multi(r)) {
+			const char *w = on >= 0 ? cmdr_car_words[a->first + on] : NULL, *colon = w ? strstr(w, ": ") : NULL;
+			bool massage = act_rules[r].how != AR_OPT;
+			set_text(gv[i].t[6], "%s", w ? (colon ? colon + 2 : w) : massage && s->live ? "Off" : "");
+			text_color(gv[i].t[6], w ? ACCENT : W54);
+		} else if (gv[i].t[6]) {
+			fill(gv[i].t[6], act_lit(r, g->arg[0], -1, s) ? ACCENT : W38);
 		}
+		for (int j = 0; j < 4 && gv[i].t[2 + j]; j++)
+			text_color(lv_obj_get_child(gv[i].t[2 + j], 0), j == on ? ACCENT : WHITE);
 		break;
 	}
 	case GW_COMBO:
