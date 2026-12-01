@@ -558,11 +558,35 @@ static void gw_build(int i)
 enum { TRIP_TODAY, TRIP_CHARGE, TRIP_A, TRIP_B, TRIPS };
 static const char *const trip_name[TRIPS] = {"TODAY", "SINCE CHARGE", "TRIP A", "TRIP B"};
 static struct { double dist, kwh, secs, moving; } trip[TRIPS]; /* dist in the display unit at the time; kwh drawn */
-static uint32_t trip_at;
+static uint32_t trip_at, trip_saved_at;
 static int trip_day = -1;
 static float trip_soc_low = NAN;
+static bool trip_loaded, trip_dirty;
+/* kept across restarts in the settings (ST.trip): "day;dist,kwh,secs,moving;..." four periods, then the lowest charge */
+static void trip_load(void)
+{
+	trip_loaded = true;
+	const char *p = ST.trip;
+	if (!p[0] || sscanf(p, "%d", &trip_day) != 1) { trip_day = -1; return; }
+	for (int k = 0; k < TRIPS && (p = strchr(p, ';')); k++) {
+		p++;
+		if (sscanf(p, "%lf,%lf,%lf,%lf", &trip[k].dist, &trip[k].kwh, &trip[k].secs, &trip[k].moving) != 4)
+			memset(&trip[k], 0, sizeof trip[k]);
+	}
+	if (p && (p = strchr(p, ';')) && sscanf(p + 1, "%f", &trip_soc_low) != 1) trip_soc_low = NAN;
+}
+static void trip_store(void)
+{
+	size_t k = (size_t)snprintf(ST.trip, sizeof ST.trip, "%d", trip_day);
+	for (int i = 0; i < TRIPS && k < sizeof ST.trip; i++)
+		k += (size_t)snprintf(ST.trip + k, sizeof ST.trip - k, ";%.2f,%.3f,%.0f,%.0f", trip[i].dist, trip[i].kwh, trip[i].secs, trip[i].moving);
+	if (k < sizeof ST.trip) snprintf(ST.trip + k, sizeof ST.trip - k, ";%.0f", isnan(trip_soc_low) ? -1.0f : trip_soc_low);
+	save(DASH_SETTINGS_SAVE);
+	trip_dirty = false, trip_saved_at = lv_tick_get() | 1;
+}
 static void trip_tick(const dash_state_t *s)
 {
+	if (!trip_loaded) trip_load();
 	uint32_t now = lv_tick_get();
 	double dt = trip_at ? (now - trip_at) / 1000.0 : 0;
 	trip_at = now;
@@ -571,13 +595,15 @@ static void trip_tick(const dash_state_t *s)
 	localtime_r(&t, &lt);
 	if (lt.tm_yday != trip_day) { /* a new day */
 		if (trip_day >= 0) memset(&trip[TRIP_TODAY], 0, sizeof trip[0]);
-		trip_day = lt.tm_yday;
+		trip_day = lt.tm_yday, trip_dirty = true;
 	}
 	float soc = s->gs[BS_SOC];
 	if (!isnan(soc)) { /* charged: 2 points above the lowest seen since */
 		if (isnan(trip_soc_low) || soc < trip_soc_low) trip_soc_low = soc;
-		if (soc >= trip_soc_low + 2) memset(&trip[TRIP_CHARGE], 0, sizeof trip[0]), trip_soc_low = soc;
+		if (soc >= trip_soc_low + 2) memset(&trip[TRIP_CHARGE], 0, sizeof trip[0]), trip_soc_low = soc, trip_dirty = true;
 	}
+	/* kept every 5 minutes while it counts (a card write each: not every frame), and at once after a reset */
+	if (trip_dirty && (!trip_saved_at || lv_tick_elaps(trip_saved_at) > 300000)) trip_store();
 	if (!s->live || dt <= 0 || dt > 5) return; /* (a gap: not counted) */
 	float v = s->gs[BS_SPEED], kw = s->gs[BS_POWER];
 	for (int k = 0; k < TRIPS; k++) {
@@ -585,6 +611,7 @@ static void trip_tick(const dash_state_t *s)
 		if (!isnan(kw)) trip[k].kwh += kw * dt / 3600;
 		trip[k].secs += dt;
 	}
+	trip_dirty = true;
 }
 
 /* ---- each frame ---- */
@@ -986,7 +1013,7 @@ static void grid_menu_pick(int k)
 	if (what >= 100) gw[i].size = (uint8_t)(what - 100);
 	else if (what == 1) { grid_pick_slot = 0; pick_group(gw[i].type); return; }
 	else if (what >= 10 && what < 13) { grid_pick_slot = what - 10; pick_group(GW_COMBO); return; }
-	else if (what == 2) memset(&trip[gw[i].arg[0]], 0, sizeof trip[0]);
+	else if (what == 2) { memset(&trip[gw[i].arg[0]], 0, sizeof trip[0]); trip_store(); return; }
 	else if (what == 3) { gwid_t t = gw[i]; gw[i] = gw[i - 1], gw[i - 1] = t; }
 	else if (what == 4) { gwid_t t = gw[i]; gw[i] = gw[i + 1], gw[i + 1] = t; }
 	else if (what == 5) { memmove(&gw[i], &gw[i + 1], (gw_n - i - 1) * sizeof gw[0]); gw_n--; }

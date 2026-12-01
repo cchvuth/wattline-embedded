@@ -57,6 +57,7 @@ typedef struct {
 	                           * action put there ("Group|Name", car_actions.dart homeSlots) */
 	int grid_mode;            /* the Bluetooth grid (docs/GRID.md): DASH_GRID_* */
 	char grid[1600];          /* its widgets, in order ("" the default set): ui/grid.c's text */
+	char trip[200];           /* its trips' counts, kept across restarts (ui/grid.c's text; "" none yet) */
 } dash_settings_t;
 enum { DASH_GRID_OFF, DASH_GRID_BT, DASH_GRID_ALWAYS }; /* never; while Bluetooth is the only source (the default); always */
 /* the basic layout's cards, as the app's (main.dart _basicRow, kBasicCards: G is its drive card) */

@@ -143,6 +143,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
         else if (!strcmp(k, "basic")) st->basic = v;
         else if (!strcmp(k, "grid_mode")) st->grid_mode = v >= DASH_GRID_OFF && v <= DASH_GRID_ALWAYS ? v : DASH_GRID_BT;
         else if (!strcmp(k, "grid")) { if (strlen(val) < sizeof st->grid) strcpy(st->grid, val); }
+        else if (!strcmp(k, "trip")) { if (strlen(val) < sizeof st->trip) strcpy(st->trip, val); }
         else if (!strcmp(k, "cards")) {   // four, left to right
           int c[4];
           if (sscanf(val, "%d , %d , %d , %d", &c[0], &c[1], &c[2], &c[3]) == 4)
@@ -270,6 +271,10 @@ int settings_save(dash_settings_t *st) {
     size_t k = strlen(text);
     snprintf(text + k, sizeof text - k, "grid_mode = %d\n", now.grid_mode);
     if (now.grid[0] && !strchr(now.grid, '\n')) k = strlen(text), snprintf(text + k, sizeof text - k, "grid = %s\n", now.grid);
+  }
+  if (now.trip[0] && !strchr(now.trip, '\n')) {   // the grid's trips' counts
+    size_t k = strlen(text);
+    snprintf(text + k, sizeof text - k, "trip = %s\n", now.trip);
   }
   if (!(rc |= put(settings_root, "settings.conf", text, 0644))) settings_car_saved = true;
   if (wifi) {
