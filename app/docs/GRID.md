@@ -11,17 +11,22 @@ the car's functions.
 - **Widgets are a list, not positions.** Each has a type, what it shows (a stat, an action, or its special's settings)
   and a size in cells (1x1, 2x1, 1x2, 2x2, 3x2, 4x2, 4x4 ...). The list is packed into the grid in order, first fit, row
   by row; one that no longer fits starts the next page. The same list works on every screen width.
-- **Pages** swipe left and right, with dots.
-- **Edit mode** (a long press that stays put, parked: not on the move; it ends by itself after a minute): drag a card
-  onto another to take its place (onto an empty spot: the page's end; to a screen edge: towards the next page); tap a
-  widget for its menu (size, what it shows, earlier, later, remove); the toolbar adds one from the catalogue, opens Car
+- **Pages** swipe left and right, with dots (8 px, the page shown a pill; hidden while editing).
+- **Edit mode** (a long press that stays put, parked: not above 3 km/h; it ends by itself after a minute): the rows
+  make room for the toolbar in a strip of its own (53 px tall at least), the columns as they are; drag a card onto
+  another to take its place (lifted, the card it would drop on outlined; onto an empty spot: the page's end; to a screen
+  edge: towards the next page); tap a widget for its menu (size, what it shows, earlier, later, remove in red; a panel
+  sized to its rows); the toolbar adds one from the catalogue, opens Car
   controls or Settings, or brings the default set back. The catalogue is one panel, its groups side by side (Battery,
   Energy, Drive, Route, Media, Climate, Driver assist, Body, Tyres and brakes, Car, Car controls): each group's special
   widgets, then its figures (a panel of their own) and the car's buttons by the car panel's groups. Android Auto or the
   second projection pauses while the edit mode is on (stopped as it starts) and comes back, the same mode, as it ends. Saved in
   settings.conf (`grid=`), one line; an addition that would not fit that line, or past the last page, is refused.
-- **Look:** cards white at 5 % over the black; each figure as big as its card allows, smaller only when a value would
-  not fit; no text under 11 dp.
+- **Look:** cards white at 5 % over the black (Settings: 0-30 %), a button's 7 points lighter with a hairline; each
+  figure as big as its card allows, smaller only when a value would not fit, Roboto Regular under 48 px (Light above);
+  every caption one style (capitals, Medium, 54 % white, 16 px at least), units 15 px at least; no text under 11 dp.
+  Colours say state: a flow (power, current) fills from 0, regen green; the battery amber at 20 %, red at 10 %; a tyre
+  under 2.4 bar amber; the speed amber over the limit + 3; a warning red when critical (a low tyre), amber otherwise.
 
 ## When it shows
 
@@ -42,12 +47,12 @@ grid goes.
 | Action (any one) | 1x1, 2x1, 2x2 | its icon; + its name and state; each of its options as a button |
 | 3 in 1 | 2x1, 2x2 | any three stats, side by side; stacked with labels |
 | Trip | 2x1, 2x2, 4x2 | one period (Today, Since charge, Trip A, Trip B; a tap shows the next): distance, kWh, Wh/km, average speed, time; computed here from speed and pack power over time whatever shows, kept across restarts (settings.conf `trip=`); A and B reset from its menu |
-| Navigation | 2x1, 4x1, 4x2 | destination; + arrival and distance; + battery at arrival and traffic delay |
-| Media | 2x1, 4x1, 4x2 | title; + artist and source; + progress and volume |
+| Navigation | 2x1, 4x1, 4x2 | time to go (the figure, a traffic delay in amber) and the destination; + arrival, distance, charge at arrival; stacked: destination, time to go and arrival, distance and charge (amber under 10 %). The arrival in the dash's own 12 or 24 hours |
+| Media | 2x1, 4x1, 4x2 | title; + artist, progress and source; stacked title and artist · source · volume, the progress, the controls (0.45 of a cell tall) |
 | Speed, Power, Battery | 2x2, 4x2 | gauges |
-| Tyres | 1x1, 2x2 | the lowest; all four on the car's outline |
-| Warnings | 2x1, 4x2 | what needs attention: doors, trunk, frunk, lights, blind spots |
-| Clock | 1x1, 2x1 | the time; + the date |
+| Tyres | 1x1, 2x2 | the lowest, which one in its caption; all four by the car's outline |
+| Warnings | 2x1, 4x2 | what needs attention: a low tyre (red), doors, trunk, frunk, blind spots (amber); the 2x1 the first and a count; none: a quiet No warnings |
+| Clock | 1x1, 2x1 | the time (fitted to the card, AM / PM in 12 hours); + the date |
 | Projection | 1x1, 2x1, 2x2; 4x3, 6x3, 6x4 (the Dash: 6x4, 8x4, 10x4) | the Android Auto button (and the second projection button where one is installed), with its state; at 3 rows and more the phone's picture itself, inside the widget (below) |
 
 ## Android Auto inside its widget

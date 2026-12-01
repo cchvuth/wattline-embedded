@@ -57,12 +57,14 @@ static int grid_pages, grid_at; /* pages built; the one shown */
 static bool grid_edit, grid_shown;
 static uint32_t grid_swiped_at; /* a swipe's moment: the card it began on takes no tap from the same finger */
 static int drag_i = -1;          /* the edit mode: the card under the finger (-1 none); dragging once it has moved */
+static int drop_i = -1;          /* the card a drag would drop on (outlined) */
 static bool drag_on;
 static lv_point_t press_from;    /* where the finger went down on a card */
 static uint32_t edit_touch_at;   /* the edit mode's last touch: it ends by itself a minute after */
 static char grid_built[sizeof ST.grid + 16]; /* the layout as built (ST.grid and the columns): a change rebuilds */
 static struct {
 	float x0, y0, cw, ch, gap;
+	float bar; /* the edit toolbar's height: a strip of its own under the grid while editing */
 	int cols;
 } GG;
 
@@ -90,12 +92,14 @@ static bool press_moved(void)
 	lv_indev_get_point(lv_indev_active(), &p);
 	return abs(p.x - press_from.x) + abs(p.y - press_from.y) > GG.ch * 0.15f;
 }
-static void grid_bar_at(bool top);
+static void gedge(int i);
 
 /* the cards' white over the black: the settings' % (5 at first), a card, not a panel */
 #define GRID_TRACK 0x2EFFFFFFu /* a gauge's and a bar's track: white at 18 %, over the card */
 #define GRID_CARD ((uint32_t)(ST.grid_bg < 0 ? 0 : ST.grid_bg > 30 ? 30 : ST.grid_bg) * 255 / 100 << 24 | 0xFFFFFFu)
 #define GRID_EDGE 0xFF2C2C32u
+/* a button's card: 7 points lighter than the figures' (it reads as a thing to press), whatever their setting */
+#define GRID_CTL ((uint32_t)((ST.grid_bg < 0 ? 0 : ST.grid_bg > 30 ? 30 : ST.grid_bg) + 7) * 255 / 100 << 24 | 0xFFFFFFu)
 
 /* ---- the layout's text: "type:size:arg,arg,arg" widgets, ';' between; a stat by its key, an action by its
  * "Group|Name" (car_actions.dart's key), a size as WxH ---- */
@@ -190,12 +194,15 @@ static void grid_geom(void)
 {
 	float m = px(8), gap = px(6), mx = (G.phone ? 0 : inset(0)) + m; /* the Dash: clear of its top's slant everywhere */
 	GG.gap = gap;
-	GG.ch = (G.H - 2 * m - 3 * gap) / 4;
-	float wid = G.W - 2 * mx;
-	GG.cols = (int)floorf((wid + gap) / (GG.ch + gap));
+	float ch = (G.H - 2 * m - 3 * gap) / 4, wid = G.W - 2 * mx;
+	GG.cols = (int)floorf((wid + gap) / (ch + gap));
 	if (GG.cols < 4) GG.cols = 4;
 	GG.cw = (wid - (GG.cols - 1) * gap) / GG.cols;
 	GG.x0 = mx, GG.y0 = m;
+	/* the toolbar: a finger's size (53 px at least, the Dash), and room for it while editing: the rows lower, the
+	 * columns as they are (the layout being edited is the one shown) */
+	GG.bar = fmaxf(ch * 0.4f, fminf(53, ch * 0.5f));
+	GG.ch = grid_edit ? ch - (GG.bar + m) / 4 : ch;
 }
 /* Packs the list: each widget in the first free place of the current page, row by row; one that fits no more starts
  * the next page. A widget wider than the grid is cut to it. */
@@ -227,6 +234,7 @@ static void grid_pack(void)
 }
 
 /* ---- figures in words ---- */
+#define TYRE_LOW 2.4f /* bar: a tyre under it is low (its figure amber, a warning) */
 static float gs_conv(int stat, float v, const char **unit, int *dec)
 {
 	const bt_stat_t *b = &bt_stats[stat];
@@ -289,6 +297,7 @@ static void gs_fmt(int stat, float v, char *num, size_t nn, const char **unit, u
 		break;
 	default: break;
 	}
+	if (stat >= BS_TYRE_FL && stat <= BS_TYRE_FL + 3 && v < TYRE_LOW) *col = WARN;
 	int dec;
 	v = gs_conv(stat, v, unit, &dec);
 	if (b->unit == BU_KWH && fabsf(v) >= 1000) dec = 0;
@@ -297,27 +306,51 @@ static void gs_fmt(int stat, float v, char *num, size_t nn, const char **unit, u
 }
 
 /* ---- building ---- */
-static const lv_font_t *gf(int weight, float of_cell) /* a share of the cell's height, 11 dp at least, in 2 px steps */
+static const lv_font_t *gf_min(int weight, float of_cell, float min) /* a share of the cell's height, [min] px at least, in 2 px steps */
 {
-	return font_px(weight, 2 * ri(fmaxf(GG.ch * of_cell, px(11)) / 2));
+	return font_px(weight, 2 * ri(fmaxf(GG.ch * of_cell, min) / 2));
 }
+static const lv_font_t *gf(int weight, float of_cell) { return gf_min(weight, of_cell, px(11)); }
+/* a figure: Light where it is big enough to stay readable, Regular under 48 px (thin strokes wash out on a dim panel) */
+static int gfig_weight(float of_cell) { return GG.ch * of_cell < 48 ? REGULAR : LIGHT; }
+static const lv_font_t *gfig(float of_cell) { return gf(gfig_weight(of_cell), of_cell); }
+static const lv_font_t *gunit(float of_cell) { return gf_min(REGULAR, of_cell, 15); } /* a unit: 15 px at least (the Dash) */
 static float gpad(void) { return GG.ch * 0.09f; }
 static lv_obj_t *grun(lv_obj_t *card) { return run_new(card); } /* (its cache freed with it) */
 static lv_obj_t *glabel(lv_obj_t *card, int weight, float of_cell, uint32_t c) { return label(card, gf(weight, of_cell), c); }
+/* every caption and header one style: capitals, Medium, 54 % white, 16 px at least, a little letter spacing */
+static lv_obj_t *gcap(lv_obj_t *card)
+{
+	lv_obj_t *l = label(card, gf_min(MEDIUM, 0.13f, 16), W54);
+	lv_obj_set_style_text_letter_space(l, ri(fmaxf(GG.ch * 0.13f, 16) * 0.04f), 0);
+	return l;
+}
+/* a caption's words in capitals (the stats' names are written as sentences) */
+static const char *gupper(const char *w)
+{
+	static char b[4][64];
+	static int n;
+	char *o = b[n++ & 3];
+	size_t k = 0;
+	for (; w[k] && k + 1 < sizeof b[0]; k++) o[k] = (char)((unsigned char)w[k] < 128 ? toupper((unsigned char)w[k]) : w[k]);
+	o[k] = 0;
+	return o;
+}
 static void gw_tap(lv_event_t *e);
 static void gw_long(lv_event_t *e);
 static void gw_opt_tap(lv_event_t *e);
 static void gw_x_tap(lv_event_t *e);
 static void gw_stop_tap(lv_event_t *e);
 static void gw_drag(lv_event_t *e);
-static lv_obj_t *garc(lv_obj_t *card, float side, float lo, float hi, uint32_t c)
+static bool flow(int stat) { return bt_stats[stat].unit == BU_KW || bt_stats[stat].unit == BU_A; }
+static lv_obj_t *garc(lv_obj_t *card, float side, float lo, float hi, uint32_t c, bool from0)
 {
 	lv_obj_t *a = lv_arc_create(card);
 	lv_obj_remove_style_all(a);
 	lv_obj_set_size(a, ri(side), ri(side));
 	lv_arc_set_rotation(a, 135);
 	lv_arc_set_bg_angles(a, 0, 270);
-	if (lo < 0) lo = 0, hi = fmaxf(hi, 0); /* across 0 (power): its size from 0, regen in green (garc_set's colour) */
+	if (lo < 0 && from0) lo = 0, hi = fmaxf(hi, 0); /* a flow across 0 (power): its size from 0, regen in green (garc_set's colour) */
 	lv_arc_set_range(a, (int32_t)(lo * 10), (int32_t)(hi * 10));
 	lv_arc_set_value(a, (int32_t)(lo * 10));
 	float w = side * 0.08f;
@@ -332,13 +365,13 @@ static lv_obj_t *garc(lv_obj_t *card, float side, float lo, float hi, uint32_t c
 	lv_obj_set_clickable(a, false);
 	return a;
 }
-static lv_obj_t *gbar(lv_obj_t *card, float w, float h, float lo, float hi)
+static lv_obj_t *gbar(lv_obj_t *card, float w, float h, float lo, float hi, bool from0)
 {
 	lv_obj_t *b = lv_bar_create(card);
 	lv_obj_remove_style_all(b);
 	lv_obj_set_size(b, ri(w), ri(h));
+	if (lo < 0 && from0) lo = 0, hi = fmaxf(hi, 0); /* as the arc: a flow's size from 0, regen in green */
 	lv_bar_set_range(b, (int32_t)(lo * 10), (int32_t)(hi * 10));
-	if (lo < 0) lv_bar_set_mode(b, LV_BAR_MODE_SYMMETRICAL);
 	lv_obj_set_style_bg_color(b, rgb(GRID_TRACK), LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(b, opa(GRID_TRACK), LV_PART_MAIN);
 	lv_obj_set_style_bg_color(b, rgb(ACCENT), LV_PART_INDICATOR);
@@ -391,40 +424,45 @@ static void gw_build(int i)
 	case GW_STAT: {
 		int st = g->arg[0];
 		if (z.w == 1) { /* the label over the figure */
-			gv[i].t[0] = glabel(c, MEDIUM, 0.13f, W54);
+			gv[i].t[0] = gcap(c);
 			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(p));
 			gv[i].t[1] = grun(c);
 			align(gv[i].t[1], LV_ALIGN_CENTER, 0, ri(GG.ch * 0.1f));
 		} else if (z.h == 1) { /* its name, the figure, a bar */
-			gv[i].t[0] = glabel(c, REGULAR, 0.15f, W54);
+			gv[i].t[0] = gcap(c);
 			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
 			gv[i].t[1] = grun(c);
-			align(gv[i].t[1], LV_ALIGN_LEFT_MID, ri(p), ri(GG.ch * 0.04f));
+			align(gv[i].t[1], LV_ALIGN_LEFT_MID, ri(p), ri(GG.ch * 0.08f));
 			if (numeric(st)) {
-				gv[i].bar = gbar(c, W - 2 * p, GG.ch * 0.06f, bt_stats[st].lo, bt_stats[st].hi);
+				gv[i].bar = gbar(c, W - 2 * p, GG.ch * 0.06f, bt_stats[st].lo, bt_stats[st].hi, flow(st));
 				align(gv[i].bar, LV_ALIGN_BOTTOM_MID, 0, -ri(p));
 			}
 		} else { /* a gauge; the 4x2 its name, the figure and the session's lowest and highest beside it */
 			float gx = z.w >= 4 ? (2 * GG.cw + GG.gap) / 2 : W / 2;
 			if (numeric(st)) {
-				gv[i].arc = garc(c, side, bt_stats[st].lo, bt_stats[st].hi, ACCENT);
+				gv[i].arc = garc(c, side, bt_stats[st].lo, bt_stats[st].hi, ACCENT, flow(st));
 				align(gv[i].arc, LV_ALIGN_TOP_LEFT, ri(gx - side / 2), ri((H - side) / 2));
 			}
 			gv[i].t[1] = grun(c);
-			gv[i].t[0] = glabel(c, REGULAR, 0.13f, W54);
-			if (z.w >= 4) { /* the figure in the gauge; its name, the session's lowest and highest beside it */
+			if (z.w >= 4) { /* the figure in the gauge; its name, the session's lowest and highest beside it (words
+			                 * left, figures right) */
 				float rx = 2 * GG.cw + GG.gap + p;
-				lv_obj_delete(gv[i].t[0]);
 				gv[i].t[0] = glabel(c, REGULAR, 0.18f, W70);
 				align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(rx), ri(p * 1.5f));
-				align(gv[i].t[1], LV_ALIGN_LEFT_MID, ri(rx), ri(GG.ch * 0.02f));
+				align(gv[i].t[1], LV_ALIGN_RIGHT_MID, -ri(p), ri(GG.ch * 0.06f));
 				gv[i].t[2] = grun(c);
-				align(gv[i].t[2], LV_ALIGN_BOTTOM_LEFT, ri(rx), -ri(p * 1.5f));
+				float hy = H / 2 - p - GG.ch * 0.25f; /* the HIGH row's middle */
+				align(gv[i].t[2], LV_ALIGN_RIGHT_MID, -ri(p), ri(hy));
+				gv[i].t[4] = gcap(c), gv[i].t[5] = gcap(c);
+				lv_label_set_text(gv[i].t[4], "LOW"), lv_label_set_text(gv[i].t[5], "HIGH");
+				align(gv[i].t[4], LV_ALIGN_LEFT_MID, ri(rx), ri(GG.ch * 0.06f));
+				align(gv[i].t[5], LV_ALIGN_LEFT_MID, ri(rx), ri(hy));
 				gv[i].t[3] = grun(c);
 				align(gv[i].t[3], LV_ALIGN_CENTER, ri(gx - W / 2), -ri(GG.ch * 0.04f));
-			} else {
+			} else { /* the caption where the other gauges have theirs */
+				gv[i].t[0] = gcap(c);
 				align(gv[i].t[1], LV_ALIGN_CENTER, 0, -ri(GG.ch * 0.06f));
-				align(gv[i].t[0], LV_ALIGN_BOTTOM_MID, 0, -ri(p));
+				align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(H / 2 + GG.ch * 0.3f));
 			}
 		}
 		break;
@@ -432,6 +470,8 @@ static void gw_build(int i)
 	case GW_ACT: {
 		const cmdr_car_act *a = &cmdr_car_acts[g->arg[0]];
 		char two[96];
+		fill(c, GRID_CTL);
+		pressed_look(c, 0x40FFFFFF);
 		if (z.w == 1) {
 			gv[i].t[0] = glabel(c, MEDIUM, 0.2f, WHITE);
 			two_lines(a->name, two, sizeof two);
@@ -441,8 +481,8 @@ static void gw_build(int i)
 			lv_label_set_long_mode(gv[i].t[0], LV_LABEL_LONG_MODE_WRAP);
 			lv_obj_center(gv[i].t[0]);
 		} else {
-			gv[i].t[0] = glabel(c, REGULAR, 0.14f, W54);
-			lv_label_set_text(gv[i].t[0], a->group);
+			gv[i].t[0] = gcap(c);
+			lv_label_set_text(gv[i].t[0], gupper(a->group));
 			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
 			gv[i].t[1] = glabel(c, MEDIUM, z.h == 2 ? 0.26f : 0.24f, WHITE);
 			lv_label_set_text(gv[i].t[1], a->name);
@@ -450,21 +490,26 @@ static void gw_build(int i)
 			lv_label_set_long_mode(gv[i].t[1], LV_LABEL_LONG_MODE_WRAP);
 			align(gv[i].t[1], z.h == 2 && a->n > 1 ? LV_ALIGN_TOP_LEFT : LV_ALIGN_LEFT_MID, ri(p),
 			      z.h == 2 && a->n > 1 ? ri(p + GG.ch * 0.16f) : ri(GG.ch * 0.05f));
-			if (z.h == 2 && a->n > 1) { /* its options as buttons, two by two */
+			if (z.h == 2 && a->n > 1) { /* its options as buttons, in one row, big enough for a finger on the move */
 				int n = a->n < 4 ? a->n : 4;
-				float bw = (W - 3 * p) / 2, bh = GG.ch * 0.36f, by = H - p - 2 * bh - p * 0.6f;
+				float g8 = p * 0.6f, bw = (W - 2 * p - (n - 1) * g8) / n, bh = GG.ch * 0.45f;
 				for (int j = 0; j < n; j++) {
 					const char *w = cmdr_car_words[a->first + j];
 					const char *colon = strstr(w, ": ");
-					gopt(c, i, j, p + (j % 2) * (bw + p), by + (j / 2) * (bh + p * 0.6f), bw, bh, colon ? colon + 2 : w);
+					gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, colon ? colon + 2 : w);
 				}
 			}
 		}
 		break;
 	}
 	case GW_COMBO:
+		for (int k = 1; k < 3 && z.h == 1; k++) { /* the thirds apart */
+			lv_obj_t *d = box(c);
+			place(d, p + (W - 2 * p) * k / 3, H * 0.28f, 1, H * 0.5f);
+			fill(d, W12);
+		}
 		for (int k = 0; k < 3; k++) {
-			gv[i].t[k] = glabel(c, MEDIUM, 0.14f, W54);
+			gv[i].t[k] = gcap(c);
 			gv[i].t[3 + k] = grun(c);
 			if (z.h == 1) {
 				float cx = p + (W - 2 * p) * (k + 0.5f) / 3 - W / 2;
@@ -477,80 +522,107 @@ static void gw_build(int i)
 			}
 		}
 		break;
-	case GW_NAV:
-	case GW_MEDIA: {
-		bool nav = g->type == GW_NAV;
-		gv[i].t[0] = glabel(c, MEDIUM, z.h == 2 ? 0.26f : 0.22f, WHITE); /* the destination, the title */
+	case GW_NAV: { /* time to go the figure a glance wants; the destination under it */
+		if (z.h == 2) { /* a column: the destination, time to go (and the arrival), the distance and the charge left */
+			lv_obj_t *col = box(c);
+			place(col, p, p, W - 2 * p, H - 2 * p);
+			lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+			lv_obj_set_style_pad_row(col, ri(GG.ch * 0.04f), 0);
+			lv_obj_set_clickable(col, false);
+			gv[i].t[0] = glabel(col, MEDIUM, 0.22f, WHITE);
+			lv_obj_set_width(gv[i].t[0], ri(W - 2 * p));
+			lv_label_set_long_mode(gv[i].t[0], LV_LABEL_LONG_MODE_WRAP);
+			gv[i].t[1] = grun(col);
+			gv[i].t[2] = glabel(col, REGULAR, 0.2f, W70);
+			lv_obj_set_width(gv[i].t[2], ri(W - 2 * p));
+			lv_label_set_long_mode(gv[i].t[2], LV_LABEL_LONG_MODE_DOTS);
+			break;
+		}
+		bool wide = z.w >= 4;
+		gv[i].t[1] = grun(c); /* time to go */
+		align(gv[i].t[1], LV_ALIGN_TOP_LEFT, ri(wide ? W / 2 + p : p), ri(p));
+		gv[i].t[0] = glabel(c, wide ? MEDIUM : REGULAR, wide ? 0.22f : 0.16f, wide ? WHITE : W70); /* the destination */
+		lv_obj_set_width(gv[i].t[0], ri((wide ? W / 2 : W) - 2 * p));
+		lv_label_set_long_mode(gv[i].t[0], LV_LABEL_LONG_MODE_DOTS);
+		align(gv[i].t[0], wide ? LV_ALIGN_TOP_LEFT : LV_ALIGN_BOTTOM_LEFT, ri(p), wide ? ri(p) : -ri(p));
+		if (wide) { /* the arrival, the distance, the charge left */
+			gv[i].t[2] = glabel(c, REGULAR, 0.16f, W70);
+			lv_obj_set_width(gv[i].t[2], ri(W / 2 - 2 * p));
+			lv_label_set_long_mode(gv[i].t[2], LV_LABEL_LONG_MODE_DOTS);
+			align(gv[i].t[2], LV_ALIGN_BOTTOM_LEFT, ri(W / 2 + p), -ri(p));
+		}
+		break;
+	}
+	case GW_MEDIA:
+		gv[i].t[0] = glabel(c, MEDIUM, z.h == 2 ? 0.26f : 0.22f, WHITE); /* the title */
 		lv_obj_set_width(gv[i].t[0], ri((z.w >= 4 && z.h == 1 ? W / 2 : W) - 2 * p));
 		lv_label_set_long_mode(gv[i].t[0], z.h == 2 ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
-		align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
-		gv[i].t[1] = glabel(c, REGULAR, z.h == 2 ? 0.22f : 0.16f, W70); /* time to go, the artist */
+		gv[i].t[1] = glabel(c, REGULAR, z.h == 2 ? 0.2f : 0.16f, W70); /* the artist (the 4x2: and the source) */
 		lv_obj_set_width(gv[i].t[1], ri(W - 2 * p));
 		lv_label_set_long_mode(gv[i].t[1], LV_LABEL_LONG_MODE_DOTS);
-		if (z.w >= 4 && z.h == 1) {
+		if (z.h == 2) { /* the title and the artist stacked; the progress and the controls along the foot */
+			lv_obj_t *col = box(c);
+			place(col, p, p, W - 2 * p, H * 0.55f);
+			lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+			lv_obj_set_style_pad_row(col, ri(GG.ch * 0.04f), 0);
+			lv_obj_set_clickable(col, false);
+			lv_obj_set_parent(gv[i].t[0], col), lv_obj_set_parent(gv[i].t[1], col);
+			float bw = (W - 4 * p) / 3, bh = GG.ch * 0.45f;
+			gv[i].bar = gbar(c, W - 2 * p, GG.ch * 0.05f, 0, 100, false);
+			align(gv[i].bar, LV_ALIGN_BOTTOM_MID, 0, -ri(p * 2 + bh));
+			static const char *const ctl[][2] = {{"Previous Song", "Previous"}, {"Play/Pause/Mute", "Play / Pause"}, {"Next song", "Next"}};
+			for (int j = 0; j < 3; j++)
+				if (act_find("Media", ctl[j][0]) >= 0) gopt(c, i, j, p + j * (bw + p), H - p - bh, bw, bh, ctl[j][1]);
+		} else if (z.w >= 4) { /* the title left; the artist, the progress and the source right */
+			align(gv[i].t[0], LV_ALIGN_LEFT_MID, ri(p), 0);
 			lv_obj_set_width(gv[i].t[1], ri(W / 2 - 2 * p));
 			align(gv[i].t[1], LV_ALIGN_TOP_LEFT, ri(W / 2 + p), ri(p));
 			gv[i].t[2] = glabel(c, REGULAR, 0.16f, W70);
 			lv_obj_set_width(gv[i].t[2], ri(W / 2 - 2 * p));
 			lv_label_set_long_mode(gv[i].t[2], LV_LABEL_LONG_MODE_DOTS);
 			align(gv[i].t[2], LV_ALIGN_BOTTOM_LEFT, ri(W / 2 + p), -ri(p));
+			gv[i].bar = gbar(c, W / 2 - 2 * p, GG.ch * 0.05f, 0, 100, false);
+			align(gv[i].bar, LV_ALIGN_LEFT_MID, ri(W / 2 + p), 0);
 		} else {
-			align(gv[i].t[1], LV_ALIGN_BOTTOM_LEFT, ri(p), -ri(z.h == 2 ? p + GG.ch * (nav ? 0.72f : 0.86f) : p));
-		}
-		if (z.h == 2) {
-			gv[i].t[2] = glabel(c, REGULAR, 0.2f, W70);
-			lv_obj_set_width(gv[i].t[2], ri(W - 2 * p));
-			lv_label_set_long_mode(gv[i].t[2], LV_LABEL_LONG_MODE_DOTS);
-			align(gv[i].t[2], LV_ALIGN_BOTTOM_LEFT, ri(p), -ri(p + GG.ch * (nav ? 0.36f : 0.54f)));
-			if (nav) {
-				gv[i].t[3] = grun(c);
-				align(gv[i].t[3], LV_ALIGN_BOTTOM_LEFT, ri(p), -ri(p));
-			} else { /* the progress, and the controls */
-				gv[i].bar = gbar(c, W - 2 * p, GG.ch * 0.05f, 0, 100);
-				align(gv[i].bar, LV_ALIGN_BOTTOM_MID, 0, -ri(p + GG.ch * 0.42f));
-				static const char *const ctl[][2] = {{"Previous Song", "Previous"}, {"Play/Pause/Mute", "Play / Pause"}, {"Next song", "Next"}};
-				float bw = (W - 4 * p) / 3, bh = GG.ch * 0.32f;
-				for (int j = 0; j < 3; j++)
-					if (act_find("Media", ctl[j][0]) >= 0) gopt(c, i, j, p + j * (bw + p), H - p - bh, bw, bh, ctl[j][1]);
-			}
-		} else if (!nav && z.w >= 4) {
-			gv[i].bar = gbar(c, W / 2 - 2 * p, GG.ch * 0.05f, 0, 100);
-			align(gv[i].bar, LV_ALIGN_LEFT_MID, ri(W / 2 + p), ri(GG.ch * 0.02f));
+			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
+			align(gv[i].t[1], LV_ALIGN_BOTTOM_LEFT, ri(p), -ri(p));
 		}
 		break;
-	}
 	case GW_SPEED:
 	case GW_POWER:
 	case GW_BATTERY: {
 		float sq = z.w >= 2 ? fminf(2 * GG.cw + GG.gap, H) : W, gx = z.w >= 4 ? (2 * GG.cw + GG.gap) / 2 : W / 2;
 		if (z.h == 2) {
 			float lo = g->type == GW_POWER ? -100 : 0, hi = g->type == GW_SPEED ? (S.kph ? 200 : 125) : g->type == GW_POWER ? 300 : 100;
-			gv[i].arc = garc(c, sq - 2 * p, lo, hi, g->type == GW_BATTERY ? REGEN : ACCENT);
+			gv[i].arc = garc(c, sq - 2 * p, lo, hi, g->type == GW_BATTERY ? REGEN : ACCENT, true);
 			align(gv[i].arc, LV_ALIGN_TOP_LEFT, ri(gx - (sq - 2 * p) / 2), ri((H - (sq - 2 * p)) / 2));
 		}
 		gv[i].t[1] = grun(c); /* the figure a little above the middle, its words under it */
 		align(gv[i].t[1], z.h == 2 ? LV_ALIGN_CENTER : LV_ALIGN_TOP_MID, ri(gx - W / 2), z.h == 2 ? -ri(GG.ch * 0.1f) : ri(p + GG.ch * 0.06f));
-		gv[i].t[0] = glabel(c, REGULAR, 0.15f, W54);
+		gv[i].t[0] = g->type == GW_POWER ? gcap(c) : glabel(c, REGULAR, 0.15f, W54); /* (km/h, the range: a unit, a figure) */
 		align(gv[i].t[0], LV_ALIGN_TOP_MID, ri(gx - W / 2), ri(z.h == 2 ? H / 2 + GG.ch * 0.3f : GG.ch * 0.68f));
-		if (z.w >= 4) /* the figures beside it */
+		if (z.w >= 4) /* the figures beside it: their words lined up on the left, the figures on the right */
 			for (int k = 0; k < 4; k++) {
+				float y = p + (k + 0.5f) * (H - 2 * p) / 4 - H / 2;
+				gv[i].t[6 + k] = gcap(c);
+				align(gv[i].t[6 + k], LV_ALIGN_LEFT_MID, ri(2 * GG.cw + GG.gap + p), ri(y));
 				gv[i].t[2 + k] = grun(c);
-				align(gv[i].t[2 + k], LV_ALIGN_TOP_LEFT, ri(2 * GG.cw + GG.gap + p), ri(p + k * (H - 2 * p) / 4));
+				align(gv[i].t[2 + k], LV_ALIGN_RIGHT_MID, -ri(p), ri(y));
 			}
 		break;
 	}
 	case GW_TYRES:
 		if (z.w == 1) {
-			gv[i].t[0] = glabel(c, MEDIUM, 0.13f, W54);
+			gv[i].t[0] = gcap(c);
 			lv_label_set_text(gv[i].t[0], "TYRES");
 			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(p));
 			gv[i].t[1] = grun(c);
 			align(gv[i].t[1], LV_ALIGN_CENTER, 0, ri(GG.ch * 0.08f));
 		} else { /* the car's outline, a pressure at each wheel */
 			lv_obj_t *car = box(c);
-			float cw_ = W * 0.26f, chh = H * 0.62f;
+			float cw_ = W * 0.18f, chh = H * 0.62f;
 			place(car, (W - cw_) / 2, (H - chh) / 2, cw_, chh);
-			border(car, W54, px(1.5f));
+			border(car, W38, px(1.5f));
 			lv_obj_set_style_radius(car, ri(cw_ * 0.3f), 0);
 			for (int k = 0; k < 4; k++) {
 				gv[i].t[k] = grun(c);
@@ -560,16 +632,22 @@ static void gw_build(int i)
 		}
 		break;
 	case GW_WARN:
-		gv[i].t[0] = glabel(c, REGULAR, 0.14f, W54);
+		gv[i].t[0] = gcap(c);
 		lv_label_set_text(gv[i].t[0], "WARNINGS");
 		align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
-		gv[i].t[1] = glabel(c, MEDIUM, z.h == 2 ? 0.22f : 0.2f, WHITE);
-		lv_obj_set_width(gv[i].t[1], ri(W - 2 * p));
-		lv_label_set_long_mode(gv[i].t[1], z.h == 2 ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
+		gv[i].t[1] = glabel(c, MEDIUM, z.h == 2 ? 0.22f : 0.2f, WHITE); /* the critical ones (red), the 2x1's one */
+		gv[i].t[2] = glabel(c, MEDIUM, z.h == 2 ? 0.22f : 0.2f, WARN);  /* the rest (amber) */
+		for (int k = 1; k < 3; k++) {
+			lv_obj_set_width(gv[i].t[k], ri(W - 2 * p));
+			lv_label_set_long_mode(gv[i].t[k], z.h == 2 ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
+		}
 		align(gv[i].t[1], LV_ALIGN_TOP_LEFT, ri(p), ri(p + GG.ch * 0.18f));
+		gv[i].t[3] = glabel(c, REGULAR, 0.2f, W54); /* none: a calm word in the middle */
+		lv_label_set_text(gv[i].t[3], "No warnings");
+		lv_obj_center(gv[i].t[3]);
 		break;
 	case GW_CLOCK:
-		gv[i].t[0] = glabel(c, LIGHT, z.w == 1 ? 0.36f : 0.5f, WHITE);
+		gv[i].t[0] = grun(c); /* (fitted to the card: the Dash's 1x1 is narrow; AM / PM after it in 12 hours) */
 		align(gv[i].t[0], LV_ALIGN_CENTER, 0, z.w == 1 ? 0 : -ri(GG.ch * 0.1f));
 		if (z.w > 1) {
 			gv[i].t[1] = glabel(c, REGULAR, 0.16f, W70);
@@ -608,25 +686,36 @@ static void gw_build(int i)
 			align(gv[i].t[1], LV_ALIGN_CENTER, ri(W / 4), -ri(GG.ch * 0.1f));
 		}
 		if (z.w > 1 || z.h > 1) {
-			gv[i].t[2] = glabel(c, REGULAR, 0.14f, W54);
+			gv[i].t[2] = gcap(c);
 			lv_label_set_text(gv[i].t[2], x ? "PROJECTION" : "ANDROID AUTO");
 			align(gv[i].t[2], LV_ALIGN_BOTTOM_MID, 0, -ri(p));
 		}
 		break;
 	}
 	case GW_LINKS:
+		if (z.w == 1) { /* two icons, coloured by their state: no words */
+			gv[i].t[0] = icon(c, &ic_wifi_s, W38);
+			gv[i].t[1] = icon(c, &ic_bt_s, W38);
+			for (int k = 0; k < 2; k++) {
+				lv_image_set_scale(gv[i].t[k], (uint32_t)(256 * GG.ch * 0.28f / ic_wifi_s.header.h));
+				align(gv[i].t[k], LV_ALIGN_CENTER, (k ? 1 : -1) * ri(W * 0.2f), 0);
+			}
+			break;
+		}
 		gv[i].t[0] = grun(c);
 		gv[i].t[1] = grun(c);
-		align(gv[i].t[0], LV_ALIGN_CENTER, 0, -ri(GG.ch * 0.14f));
-		align(gv[i].t[1], LV_ALIGN_CENTER, 0, ri(GG.ch * 0.14f));
+		align(gv[i].t[0], LV_ALIGN_LEFT_MID, ri(gpad()), -ri(GG.ch * 0.14f));
+		align(gv[i].t[1], LV_ALIGN_LEFT_MID, ri(gpad()), ri(GG.ch * 0.14f));
 		break;
 	case GW_TRIP:
-		gv[i].t[0] = glabel(c, REGULAR, 0.14f, W54);
+		gv[i].t[0] = gcap(c);
 		align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
 		for (int k = 0; k < (z.w >= 4 ? 5 : z.h == 2 ? 4 : 2); k++) {
 			gv[i].t[1 + k] = grun(c);
-			float top = p + GG.ch * 0.22f, rh = (H - top - p) / (z.w >= 4 ? 3 : 2); /* rows that fill what the header leaves */
+			float top = p + GG.ch * 0.22f, rest = H - top - p, rh = rest / 2; /* rows that fill what the header leaves */
 			if (z.h == 1) align(gv[i].t[1 + k], LV_ALIGN_BOTTOM_LEFT, ri(p + k * (W - 2 * p) / 2), -ri(p));
+			else if (z.w >= 4) /* three big figures, then the average and the time smaller under them */
+				align(gv[i].t[1 + k], LV_ALIGN_LEFT_MID, ri(p + (k % 3) * (W - 2 * p) / 3), ri(top + (k < 3 ? 0.36f : 0.82f) * rest - H / 2));
 			else align(gv[i].t[1 + k], LV_ALIGN_LEFT_MID, ri(p + (k % 2) * (W - 2 * p) / 2), ri(top + (k / 2 + 0.5f) * rh - H / 2));
 		}
 		break;
@@ -638,8 +727,9 @@ static void gw_build(int i)
 		if (gv[i].t[k] && lv_obj_check_type(gv[i].t[k], &lv_obj_class)) gv[i].room[k] = full;
 	switch (g->type) {
 	case GW_STAT:
-		if (z.h == 2 && z.w >= 4) gv[i].room[1] = gv[i].room[2] = beside, gv[i].room[3] = side * 0.72f;
-		else if (z.h == 2) gv[i].room[1] = side * 0.72f;
+		/* (in a gauge: its inner circle's width, less a margin; beside it: what its word leaves) */
+		if (z.h == 2 && z.w >= 4) gv[i].room[1] = gv[i].room[2] = beside * 0.62f, gv[i].room[3] = side * 0.56f;
+		else if (z.h == 2) gv[i].room[1] = side * 0.56f;
 		break;
 	case GW_COMBO:
 		for (int k = 3; k < 6; k++) gv[i].room[k] = z.h == 1 ? full / 3 - p * 0.3f : full * 0.6f;
@@ -647,15 +737,15 @@ static void gw_build(int i)
 	case GW_SPEED:
 	case GW_POWER:
 	case GW_BATTERY:
-		gv[i].room[1] = z.h == 2 ? (sq_ - 2 * p) * 0.68f : full;
-		for (int k = 2; k < 6; k++) gv[i].room[k] = beside;
+		gv[i].room[1] = z.h == 2 ? (sq_ - 2 * p) * 0.56f : full;
+		for (int k = 2; k < 6; k++) gv[i].room[k] = beside * 0.62f;
 		break;
 	case GW_TYRES:
 		if (z.w > 1)
-			for (int k = 0; k < 4; k++) gv[i].room[k] = (W - W * 0.26f) / 2 - p * 1.2f;
+			for (int k = 0; k < 4; k++) gv[i].room[k] = (W - W * 0.18f) / 2 - p * 1.2f;
 		break;
 	case GW_TRIP:
-		for (int k = 1; k < 6; k++) gv[i].room[k] = full / 2 - p * 0.3f;
+		for (int k = 1; k < 6; k++) gv[i].room[k] = full / (z.w >= 4 ? 3 : 2) - p * 0.3f;
 		break;
 	default: break;
 	}
@@ -739,9 +829,9 @@ static float grun_scale(lv_obj_t *r, const char *name, const char *num, const ch
 	float f = 1;
 	for (; f > 0.4f; f -= 0.08f) {
 		lv_point_t a, b = {0, 0}, c = {0, 0};
-		lv_text_get_size(&a, num, gf(LIGHT, big * f), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-		if (unit[0]) lv_text_get_size(&b, unit, gf(REGULAR, small * f), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-		if (name[0]) lv_text_get_size(&c, name, gf(MEDIUM, small * 1.1f * f), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lv_text_get_size(&a, num, gfig(big * f), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		if (unit[0]) lv_text_get_size(&b, unit, gunit(small * f), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		if (name[0]) lv_text_get_size(&c, name, gf(REGULAR, big * 0.48f * f), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 		if (a.x + b.x + c.x + GG.ch * 0.1f * f <= gv[i].room[k]) break;
 	}
 	snprintf(gv[i].fit_num[k], sizeof gv[i].fit_num[k], "%s", num);
@@ -753,7 +843,7 @@ static float grun_scale(lv_obj_t *r, const char *name, const char *num, const ch
 static void grun_text(lv_obj_t *r, const char *num, const char *unit, uint32_t col, float big, float small)
 {
 	float f = grun_scale(r, NULL, num, unit, big, small);
-	part_t pp[2] = {TXT(gf(LIGHT, big * f), col, num), TXT(gf(REGULAR, small * f), W70, unit)};
+	part_t pp[2] = {TXT(gfig(big * f), col, num), TXT(gunit(small * f), W70, unit)};
 	pp[1].gap = GG.ch * 0.03f * f;
 	run_set(r, pp, unit && unit[0] ? 2 : 1);
 }
@@ -764,7 +854,7 @@ static void grun_fig(lv_obj_t *r, int stat, float v, float big, float small)
 	uint32_t col;
 	gs_fmt(stat, v, num, sizeof num, &unit, &col);
 	float f = grun_scale(r, NULL, num, isnan(v) ? "" : unit, big, small);
-	part_t pp[2] = {TXT(gf(LIGHT, big * f), col, num), TXT(gf(REGULAR, small * f), W70, unit)};
+	part_t pp[2] = {TXT(gfig(big * f), col, num), TXT(gunit(small * f), W70, unit)};
 	pp[1].gap = GG.ch * 0.03f * f;
 	run_set(r, pp, unit[0] && !isnan(v) ? 2 : 1);
 }
@@ -774,7 +864,7 @@ static void grun_fig_at(lv_obj_t *r, int stat, float v, float big, float small, 
 	const char *unit;
 	uint32_t col;
 	gs_fmt(stat, v, num, sizeof num, &unit, &col);
-	part_t pp[2] = {TXT(gf(LIGHT, big * f), col, num), TXT(gf(REGULAR, small * f), W70, unit)};
+	part_t pp[2] = {TXT(gfig(big * f), col, num), TXT(gunit(small * f), W70, unit)};
 	pp[1].gap = GG.ch * 0.03f * f;
 	run_set(r, pp, unit[0] && !isnan(v) ? 2 : 1);
 }
@@ -786,37 +876,33 @@ static float gfig_scale(lv_obj_t *r, int stat, float v, float big, float small)
 	gs_fmt(stat, v, num, sizeof num, &unit, &col);
 	return grun_scale(r, NULL, num, isnan(v) ? "" : unit, big, small);
 }
-/* a figure with its name before it (the 4x2 gauges' figures beside them) */
-static void grun_named(lv_obj_t *r, const char *name, int stat, float v)
+/* a figure beside a gauge: its word (a caption on the left) and the figure (on the right) */
+static void gside(int i, int k, const char *word, int stat, float v, float big)
 {
-	char num[24];
-	const char *unit;
-	uint32_t col;
-	gs_fmt(stat, v, num, sizeof num, &unit, &col);
-	float big = 0.3f, small = 0.12f, f = grun_scale(r, name, num, isnan(v) ? "" : unit, big, small);
-	part_t pp[3] = {TXT(gf(MEDIUM, small * 1.1f * f), W54, name), TXT(gf(LIGHT, big * f), col, num), TXT(gf(REGULAR, small * f), W70, unit)};
-	pp[1].gap = GG.ch * 0.07f * f, pp[2].gap = GG.ch * 0.03f * f;
-	run_set(r, pp, unit[0] && !isnan(v) ? 3 : 2);
+	if (!gv[i].t[k]) return;
+	set_text(gv[i].t[k + 4], "%s", word);
+	grun_fig(gv[i].t[k], stat, v, big, big * 0.35f);
 }
 static void garc_set(lv_obj_t *a, float v, uint32_t c)
 {
 	if (!a) return;
-	int32_t x = isnan(v) ? lv_arc_get_min_value(a) : (int32_t)lroundf(fabsf(v) * 10); /* (power: its size) */
+	int32_t lo = lv_arc_get_min_value(a), x = isnan(v) ? lo : (int32_t)lroundf((lo == 0 ? fabsf(v) : v) * 10); /* (a flow: its size) */
 	if (x < lv_arc_get_min_value(a)) x = lv_arc_get_min_value(a);
 	if (x > lv_arc_get_max_value(a)) x = lv_arc_get_max_value(a);
 	if (lv_arc_get_value(a) != x) lv_arc_set_value(a, x);
 	if (!lv_color_eq(lv_obj_get_style_arc_color(a, LV_PART_INDICATOR), rgb(c))) lv_obj_set_style_arc_color(a, rgb(c), LV_PART_INDICATOR);
 }
-static void gbar_set(lv_obj_t *b, float v, float scale)
+static void gbar_set(lv_obj_t *b, float v, float scale, uint32_t c)
 {
 	if (!b) return;
-	int32_t x = isnan(v) ? 0 : (int32_t)lroundf(v * scale * 10);
+	if (!lv_color_eq(lv_obj_get_style_bg_color(b, LV_PART_INDICATOR), rgb(c))) lv_obj_set_style_bg_color(b, rgb(c), LV_PART_INDICATOR);
+	int32_t lo = lv_bar_get_min_value(b), x = isnan(v) ? lo : (int32_t)lroundf((lo == 0 ? fabsf(v) : v) * scale * 10);
 	if (x < lv_bar_get_min_value(b)) x = lv_bar_get_min_value(b);
 	if (x > lv_bar_get_max_value(b)) x = lv_bar_get_max_value(b);
 	if (lv_bar_get_value(b) != x) lv_bar_set_value(b, x, LV_ANIM_OFF);
 }
 /* What needs attention, over Bluetooth: a door, the trunk or frunk open, a tyre low, a blind spot. */
-static int warnings(const dash_state_t *s, const char **w, int max)
+static int warnings(const dash_state_t *s, const char **w, int max, int *critical)
 {
 	static const struct { int st; const char *word; } open_[] = {
 		{BS_DOOR_FL, "Driver's door open"}, {BS_DOOR_FR, "Passenger's door open"}, {BS_DOOR_RL, "Rear left door open"},
@@ -824,11 +910,46 @@ static int warnings(const dash_state_t *s, const char **w, int max)
 		{BS_BLIND_L, "Car in the left blind spot"}, {BS_BLIND_R, "Car in the right blind spot"}};
 	static const char *const tyre_word[4] = {"Front left tyre low", "Front right tyre low", "Rear left tyre low", "Rear right tyre low"};
 	int n = 0;
+	*critical = 0;
+	for (int k = 0; k < 4 && n < max; k++) /* a low tyre first: critical (red); the rest advice (amber) */
+		if (!isnan(s->gs[BS_TYRE_FL + k]) && s->gs[BS_TYRE_FL + k] < TYRE_LOW) w[n++] = tyre_word[k], (*critical)++;
 	for (size_t k = 0; k < sizeof open_ / sizeof *open_ && n < max; k++)
 		if (s->gs[open_[k].st] == 1) w[n++] = open_[k].word;
-	for (int k = 0; k < 4 && n < max; k++)
-		if (!isnan(s->gs[BS_TYRE_FL + k]) && s->gs[BS_TYRE_FL + k] < 2.4f) w[n++] = tyre_word[k];
 	return n;
+}
+/* The arrival as the clock shows it: the source's "1:54 AM" or "01:54" in the dash's own 12 or 24 hours. */
+static void arrive_fmt(const char *in, char *out, size_t n)
+{
+	int h, m;
+	out[0] = 0;
+	if (!in[0]) return;
+	if (sscanf(in, "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) { snprintf(out, n, "%s", in); return; }
+	bool pm = strpbrk(in, "Pp") != NULL, am = strpbrk(in, "Aa") != NULL;
+	if (pm && h < 12) h += 12;
+	if (am && h == 12) h = 0;
+	if (ST.hour12) snprintf(out, n, "%d:%02d %s", h % 12 ? h % 12 : 12, m, h < 12 ? "AM" : "PM");
+	else snprintf(out, n, "%02d:%02d", h, m);
+}
+/* Time to go as a figure ("38 min", "1:05 h"), [after] it in 70 % white (the arrival), a traffic delay in amber. */
+static void nav_time(lv_obj_t *r, const dash_state_t *s, float big, const char *after)
+{
+	char num[16] = "—", dl[16] = "", extra[48];
+	const char *unit = "";
+	int m = s->nav_minutes;
+	if (m >= 60) snprintf(num, sizeof num, "%d:%02d", m / 60, m % 60), unit = "h";
+	else if (m >= 0) snprintf(num, sizeof num, "%d", m), unit = "min";
+	else big *= 0.6f; /* (none: a quiet dash) */
+	float d = s->gs[BS_NAV_DELAY];
+	if (m >= 0 && !isnan(d) && d >= 1) snprintf(dl, sizeof dl, "  +%.0f", d);
+	snprintf(extra, sizeof extra, "%s%s", after, dl);
+	float small = big * 0.35f, f = grun_scale(r, extra, num, unit, big, small);
+	part_t pp[4];
+	int n = 0;
+	pp[n++] = TXT(gfig(big * f), m >= 0 ? WHITE : W38, num);
+	if (unit[0]) pp[n] = TXT(gunit(small * f), W70, unit), pp[n++].gap = GG.ch * 0.03f * f;
+	if (after[0]) pp[n++] = TXT(gf(REGULAR, big * 0.48f * f), W70, after);
+	if (dl[0]) pp[n++] = TXT(gf(MEDIUM, big * 0.48f * f), WARN, dl);
+	run_set(r, pp, n);
 }
 static void gw_set(int i, const dash_state_t *s)
 {
@@ -840,48 +961,55 @@ static void gw_set(int i, const dash_state_t *s)
 		int st = g->arg[0];
 		float v = s->gs[st];
 		if (!isnan(v)) gv[i].lo = fminf(gv[i].lo, v), gv[i].hi = fmaxf(gv[i].hi, v);
-		set_text(gv[i].t[0], "%s", z.w == 1 ? bt_stats[st].label : bt_stats[st].name);
+		set_text(gv[i].t[0], "%s", z.w == 1 ? bt_stats[st].label : z.w >= 4 ? bt_stats[st].name : gupper(bt_stats[st].name));
 		if (z.w >= 4 && gv[i].t[3]) {
 			grun_fig(gv[i].t[3], st, v, 0.5f, 0.17f);
-			grun_named(gv[i].t[1], "LOW", st, isfinite(gv[i].lo) ? gv[i].lo : NAN);
-			grun_named(gv[i].t[2], "HIGH", st, isfinite(gv[i].hi) ? gv[i].hi : NAN);
+			grun_fig(gv[i].t[1], st, isfinite(gv[i].lo) ? gv[i].lo : NAN, 0.38f, 0.14f);
+			grun_fig(gv[i].t[2], st, isfinite(gv[i].hi) ? gv[i].hi : NAN, 0.38f, 0.14f);
 		} else {
-			grun_fig(gv[i].t[1], st, v, z.w == 1 ? 0.48f : z.h == 2 ? 0.5f : 0.58f, z.w == 1 ? 0.16f : 0.17f);
+			grun_fig(gv[i].t[1], st, v, z.w == 1 ? 0.48f : z.h == 2 ? 0.5f : 0.52f, z.w == 1 ? 0.16f : 0.17f);
 		}
-		garc_set(gv[i].arc, v, bt_stats[st].unit == BU_KW && v < 0 ? REGEN : ACCENT); /* (raw: its range is in °C / bar) */
-		gbar_set(gv[i].bar, isnan(v) ? NAN : v, 1);
+		uint32_t col = flow(st) && v < 0 ? REGEN : ACCENT;
+		garc_set(gv[i].arc, v, col); /* (raw: its range is in °C / bar) */
+		gbar_set(gv[i].bar, isnan(v) ? NAN : v, 1, col);
 		break;
 	}
 	case GW_ACT:
 		break; /* (its words are fixed; the press's outcome shows in the snackbar) */
 	case GW_COMBO:
 	{
-		float big = z.h == 1 ? 0.36f : 0.32f, f = 1;   /* the three at one size: the smallest any of them needs */
-		for (int k = 0; k < 3; k++) f = fminf(f, gfig_scale(gv[i].t[3 + k], g->arg[k], s->gs[g->arg[k]], big, 0.13f));
+		float big = z.h == 1 ? 0.4f : 0.42f, f = 1;   /* the three at one size: the smallest any of them needs */
+		for (int k = 0; k < 3; k++) f = fminf(f, gfig_scale(gv[i].t[3 + k], g->arg[k], s->gs[g->arg[k]], big, big * 0.35f));
 		for (int k = 0; k < 3; k++) {
 			int st = g->arg[k];
-			set_text(gv[i].t[k], "%s", bt_stats[st].label);
-			grun_fig_at(gv[i].t[3 + k], st, s->gs[st], big, 0.13f, f);
+			set_text(gv[i].t[k], "%s", st == BS_LV_V ? "LV BATT" : bt_stats[st].label); /* ("12 V" by a figure in V) */
+			grun_fig_at(gv[i].t[3 + k], st, s->gs[st], big, big * 0.35f, f);
 		}
 	}
 		break;
 	case GW_NAV: {
 		bool route = s->dest[0] || s->nav_minutes >= 0;
 		set_text(gv[i].t[0], "%s", s->dest[0] ? s->dest : route ? "Route" : "No route");
-		text_color(gv[i].t[0], route ? WHITE : W38);
-		char mins[24] = "";
-		if (s->nav_minutes >= 0) {
-			if (s->nav_minutes >= 60) snprintf(mins, sizeof mins, "%dh %02dmin", s->nav_minutes / 60, s->nav_minutes % 60);
-			else snprintf(mins, sizeof mins, "%d min", s->nav_minutes);
-		}
-		set_text(gv[i].t[1], "%s%s%s", mins, mins[0] && s->arrive_clock[0] ? "  ·  " : "", s->arrive_clock);
-		if (gv[i].t[2]) {
-			char d[24] = "", pc[24] = "", dl[24] = "";
-			if (!isnan(s->gs[BS_NAV_DIST])) snprintf(d, sizeof d, "%.0f %s", s->gs[BS_NAV_DIST], s->kph ? "km" : "mi");
-			if (!isnan(s->arrive_pct)) snprintf(pc, sizeof pc, "%.0f %% at arrival", s->arrive_pct);
-			if (!isnan(s->gs[BS_NAV_DELAY]) && s->gs[BS_NAV_DELAY] >= 1) snprintf(dl, sizeof dl, "+%.0f min traffic", s->gs[BS_NAV_DELAY]);
+		text_color(gv[i].t[0], !route ? W38 : z.w >= 4 ? WHITE : W70);
+		char at[16] = "", d[24] = "", pc[24] = "";
+		arrive_fmt(s->arrive_clock, at, sizeof at);
+		if (!isnan(s->gs[BS_NAV_DIST])) snprintf(d, sizeof d, "%.0f %s", s->gs[BS_NAV_DIST], s->kph ? "km" : "mi");
+		if (!isnan(s->arrive_pct)) snprintf(pc, sizeof pc, "%.0f %%%s", s->arrive_pct, z.h == 2 ? " at arrival" : "");
+		if (z.h == 2) { /* time to go and the arrival; the distance and the charge left (amber under 10 %) */
+			char after[24] = "";
+			if (at[0]) snprintf(after, sizeof after, "  ·  %s", at);
+			nav_time(gv[i].t[1], s, 0.46f, after);
 			set_text(gv[i].t[2], "%s%s%s", d, d[0] && pc[0] ? "  ·  " : "", pc);
-			if (gv[i].t[3]) grun_text(gv[i].t[3], dl, "", WARN, 0.2f, 0.12f);
+			text_color(gv[i].t[2], !isnan(s->arrive_pct) && s->arrive_pct < 10 ? WARN : W70);
+		} else {
+			nav_time(gv[i].t[1], s, z.w >= 4 ? 0.32f : 0.3f, "");
+			if (gv[i].t[2]) {
+				const char *w[3] = {at, d, pc};
+				char line[80] = "";
+				for (int k = 0; k < 3; k++)
+					if (w[k][0]) snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s", line[0] ? "  ·  " : "", w[k]);
+				set_text(gv[i].t[2], "%s", line);
+			}
 		}
 		break;
 	}
@@ -889,15 +1017,21 @@ static void gw_set(int i, const dash_state_t *s)
 		const char *title = s->gtxt[DS_TITLE][0] ? s->gtxt[DS_TITLE] : s->gtxt[DS_STATION];
 		set_text(gv[i].t[0], "%s", title[0] ? title : "Nothing playing");
 		text_color(gv[i].t[0], title[0] ? WHITE : W38);
-		set_text(gv[i].t[1], "%s", s->gtxt[DS_ARTIST]);
 		const char *src = s->gtxt[DS_SOURCE][0] ? s->gtxt[DS_SOURCE] : s->gtxt[DS_A2DP];
-		if (gv[i].t[2]) {
-			char vol[24] = "";
-			if (!isnan(s->gs[BS_VOLUME])) snprintf(vol, sizeof vol, "Volume %.0f", s->gs[BS_VOLUME]);
-			set_text(gv[i].t[2], "%s%s%s", src, src[0] && vol[0] ? "  ·  " : "", vol);
+		char vol[24] = "";
+		if (!isnan(s->gs[BS_VOLUME])) snprintf(vol, sizeof vol, "Volume %.0f", s->gs[BS_VOLUME]);
+		if (z.h == 2) { /* one line: the artist, the source, the volume */
+			const char *w[3] = {s->gtxt[DS_ARTIST], src, vol};
+			char line[200] = "";
+			for (int k = 0; k < 3; k++)
+				if (w[k][0]) snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s", line[0] ? "  ·  " : "", w[k]);
+			set_text(gv[i].t[1], "%s", line);
+		} else {
+			set_text(gv[i].t[1], "%s", s->gtxt[DS_ARTIST]);
 		}
-		float len = s->gs[BS_TRACK_LEN], at = s->gs[BS_TRACK_AT];
-		gbar_set(gv[i].bar, len > 0 && !isnan(at) ? 100 * at / len : 0, 1);
+		if (gv[i].t[2]) set_text(gv[i].t[2], "%s%s%s", src, src[0] && vol[0] ? "  ·  " : "", vol);
+		float len = s->gs[BS_TRACK_LEN], pos = s->gs[BS_TRACK_AT];
+		gbar_set(gv[i].bar, len > 0 && !isnan(pos) ? 100 * pos / len : 0, 1, ACCENT);
 		break;
 	}
 	case GW_SPEED: {
@@ -905,27 +1039,29 @@ static void gw_set(int i, const dash_state_t *s)
 		if (isnan(v) && s->live) v = s->speed;
 		char n[12] = "—";
 		if (!isnan(v)) snprintf(n, sizeof n, "%d", (int)lroundf(v));
-		grun_text(gv[i].t[1], n, "", isnan(v) ? W38 : WHITE, z.h == 2 ? 0.62f : 0.5f, 0.15f);
+		float lim = s->gs[BS_SPEED_LIMIT];
+		bool over = !isnan(v) && !isnan(lim) && lim > 0 && v > lim + 3; /* over the limit: amber */
+		grun_text(gv[i].t[1], n, "", isnan(v) ? W38 : over ? WARN : WHITE, (z.h == 2 ? 0.62f : 0.5f) * (isnan(v) ? 0.6f : 1), 0.15f);
 		set_text(gv[i].t[0], "%s", s->kph ? "km/h" : "mph");
-		garc_set(gv[i].arc, v, ACCENT);
+		garc_set(gv[i].arc, v, over ? WARN : ACCENT);
 		if (gv[i].t[2]) {
-			grun_named(gv[i].t[2], "LIMIT", BS_SPEED_LIMIT, s->gs[BS_SPEED_LIMIT]);
-			grun_named(gv[i].t[3], "GEAR", BS_GEAR, s->gs[BS_GEAR]);
-			grun_named(gv[i].t[4], "PEDAL", BS_PEDAL, s->gs[BS_PEDAL]);
-			grun_named(gv[i].t[5], "ASSIST", BS_AUTOPILOT, s->gs[BS_AUTOPILOT]);
+			gside(i, 2, "LIMIT", BS_SPEED_LIMIT, s->gs[BS_SPEED_LIMIT], 0.3f);
+			gside(i, 3, "GEAR", BS_GEAR, s->gs[BS_GEAR], 0.3f);
+			gside(i, 4, "PEDAL", BS_PEDAL, s->gs[BS_PEDAL], 0.3f);
+			gside(i, 5, "ASSIST", BS_AUTOPILOT, s->gs[BS_AUTOPILOT], 0.3f);
 		}
 		break;
 	}
 	case GW_POWER: {
 		float v = s->gs[BS_POWER];
 		grun_fig(gv[i].t[1], BS_POWER, v, z.h == 2 ? 0.52f : 0.46f, 0.16f);
-		set_text(gv[i].t[0], "BATTERY POWER");
+		set_text(gv[i].t[0], "POWER");
 		garc_set(gv[i].arc, v, !isnan(v) && v < 0 ? REGEN : ACCENT);
 		if (gv[i].t[2]) {
-			grun_named(gv[i].t[2], "FRONT", BS_FRONT_KW, s->gs[BS_FRONT_KW]);
-			grun_named(gv[i].t[3], "REAR", BS_REAR_KW, s->gs[BS_REAR_KW]);
-			grun_named(gv[i].t[4], "MAX OUT", BS_MAX_DISCHARGE, s->gs[BS_MAX_DISCHARGE]);
-			grun_named(gv[i].t[5], "MAX REGEN", BS_MAX_REGEN, s->gs[BS_MAX_REGEN]);
+			gside(i, 2, "FRONT", BS_FRONT_KW, s->gs[BS_FRONT_KW], 0.3f);
+			gside(i, 3, "REAR", BS_REAR_KW, s->gs[BS_REAR_KW], 0.3f);
+			gside(i, 4, "MAX OUT", BS_MAX_DISCHARGE, s->gs[BS_MAX_DISCHARGE], 0.3f);
+			gside(i, 5, "MAX REGEN", BS_MAX_REGEN, s->gs[BS_MAX_REGEN], 0.3f);
 		}
 		break;
 	}
@@ -936,12 +1072,13 @@ static void gw_set(int i, const dash_state_t *s)
 		uint32_t col;
 		gs_fmt(BS_RANGE, s->gs[BS_RANGE], num, sizeof num, &unit, &col);
 		set_text(gv[i].t[0], "%s %s", num, unit);
-		garc_set(gv[i].arc, s->gs[BS_SOC], REGEN);
+		float soc = s->gs[BS_SOC]; /* low: amber at 20 %, red at 10 % */
+		garc_set(gv[i].arc, soc, !isnan(soc) && soc <= 10 ? ALERT : !isnan(soc) && soc <= 20 ? WARN : REGEN);
 		if (gv[i].t[2]) {
-			grun_named(gv[i].t[2], "LEFT", BS_PACK_LEFT, s->gs[BS_PACK_LEFT]);
-			grun_named(gv[i].t[3], "CELLS", BS_CELL_TMIN, s->gs[BS_CELL_TMIN]);
-			grun_named(gv[i].t[4], "IMBALANCE", BS_IMBALANCE, s->gs[BS_IMBALANCE]);
-			grun_named(gv[i].t[5], "HEATING", BS_HEATING, s->gs[BS_HEATING]);
+			gside(i, 2, "LEFT", BS_PACK_LEFT, s->gs[BS_PACK_LEFT], 0.3f);
+			gside(i, 3, "CELLS", BS_CELL_TMIN, s->gs[BS_CELL_TMIN], 0.3f);
+			gside(i, 4, "IMBALANCE", BS_IMBALANCE, s->gs[BS_IMBALANCE], 0.3f);
+			gside(i, 5, "HEATING", BS_HEATING, s->gs[BS_HEATING], 0.3f);
 		}
 		break;
 	}
@@ -952,17 +1089,32 @@ static void gw_set(int i, const dash_state_t *s)
 			for (int k = 0; k < 4; k++)
 				if (!isnan(s->gs[BS_TYRE_FL + k]) && (isnan(low) || s->gs[BS_TYRE_FL + k] < low)) low = s->gs[BS_TYRE_FL + k], at = BS_TYRE_FL + k;
 			grun_fig(gv[i].t[1], at, low, 0.46f, 0.16f);
+			static const char *const pos[4] = {"TYRES · FL", "TYRES · FR", "TYRES · RL", "TYRES · RR"}; /* (which one) */
+			set_text(gv[i].t[0], "%s", isnan(low) ? "TYRES" : pos[at - BS_TYRE_FL]);
 		} else {
-			for (int k = 0; k < 4; k++) grun_fig(gv[i].t[k], BS_TYRE_FL + k, s->gs[BS_TYRE_FL + k], 0.34f, 0.13f);
+			for (int k = 0; k < 4; k++) grun_fig(gv[i].t[k], BS_TYRE_FL + k, s->gs[BS_TYRE_FL + k], 0.4f, 0.14f);
 		}
 		break;
 	case GW_WARN: {
 		const char *w[8];
-		int n = warnings(s, w, z.h == 2 ? 6 : 1);
-		char buf[256] = "";
-		for (int k = 0; k < n; k++) snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%s%s", k ? "\n" : "", w[k]);
-		set_text(gv[i].t[1], "%s", n ? buf : "None");
-		text_color(gv[i].t[1], n ? WARN : REGEN);
+		int crit, n = warnings(s, w, 8, &crit), shown = z.h == 2 ? (n < 6 ? n : 6) : (n ? 1 : 0);
+		char a[256] = "", b[256] = "";
+		for (int k = 0; k < shown; k++) {
+			char *o = k < crit ? a : b;
+			snprintf(o + strlen(o), 256 - strlen(o), "%s%s", o[0] ? "\n" : "", w[k]);
+		}
+		if (z.h == 1 && n > 1) snprintf(a[0] ? a + strlen(a) : b + strlen(b), 256 - strlen(a[0] ? a : b), "  +%d", n - 1);
+		set_text(gv[i].t[1], "%s", a);
+		text_color(gv[i].t[1], ALERT);
+		set_text(gv[i].t[2], "%s", b);
+		if (z.h == 2) { /* the amber ones under the red ones */
+			lv_obj_update_layout(gv[i].t[1]);
+			int32_t y = a[0] ? lv_obj_get_y(gv[i].t[1]) + lv_obj_get_height(gv[i].t[1]) : ri(gpad() + GG.ch * 0.18f);
+			if (lv_obj_get_y(gv[i].t[2]) != y) lv_obj_set_pos(gv[i].t[2], ri(gpad()), y);
+		} else if (lv_obj_get_y(gv[i].t[2]) != ri(gpad() + GG.ch * 0.18f)) {
+			lv_obj_set_pos(gv[i].t[2], ri(gpad()), ri(gpad() + GG.ch * 0.18f));
+		}
+		show(gv[i].t[3], !n);
 		break;
 	}
 	case GW_CLOCK: {
@@ -971,7 +1123,7 @@ static void gw_set(int i, const dash_state_t *s)
 		localtime_r(&t, &lt);
 		char b[16];
 		strftime(b, sizeof b, ST.hour12 ? "%l:%M" : "%H:%M", &lt);
-		set_text(gv[i].t[0], "%s", b[0] == ' ' ? b + 1 : b);
+		grun_text(gv[i].t[0], b[0] == ' ' ? b + 1 : b, ST.hour12 ? (lt.tm_hour < 12 ? "AM" : "PM") : "", WHITE, z.w == 1 ? 0.36f : 0.5f, 0.14f);
 		if (gv[i].t[1]) {
 			char wd[8], mo[8];
 			strftime(wd, sizeof wd, "%a", &lt), strftime(mo, sizeof mo, "%b", &lt);
@@ -986,7 +1138,7 @@ static void gw_set(int i, const dash_state_t *s)
 			if (!gv[i].t[0]) return; /* the phone's picture: nothing drawn over it */
 			bool up = access(dash_ui_aa_up, F_OK) == 0 && !x, session = access(PJ_AA_SESSION, F_OK) == 0;
 			const char *w, *h = "";
-			if (!cert && !x_btn) w = "No certificate", h = "Android Auto needs the head unit's certificate";
+			if (!cert && !x_btn) w = "No certificate", h = "Tap to set it up in Settings";
 			else if (x) w = "Projection on";
 			else if (aa_stopping) w = "Stopping";
 			else if (session) w = "Connected", h = "Tap to show Android Auto";
@@ -1003,57 +1155,85 @@ static void gw_set(int i, const dash_state_t *s)
 		}
 		icon_color(gv[i].t[0], !cert ? W38 : aa ? AA_BLUE : WHITE); /* (no certificate: dim, and its tap does nothing) */
 		if (gv[i].t[1]) icon_color(gv[i].t[1], x ? AA_BLUE : WHITE);
-		if (gv[i].t[2]) set_text(gv[i].t[2], "%s", !cert && !x_btn ? "NO CERTIFICATE" : x_btn ? "PROJECTION" : "ANDROID AUTO");
+		if (gv[i].t[2]) set_text(gv[i].t[2], "%s", !cert && !x_btn ? "SET UP ›" : x_btn ? "PROJECTION" : "ANDROID AUTO");
 		break;
 	}
 	case GW_LINKS: {
 		uint32_t bc;
 		const char *b = bt_word(s->bt, &bc, NULL); /* the dash's own words and colours */
-		char bt[32];
-		snprintf(bt, sizeof bt, "Bluetooth %s", b);
-		grun_text(gv[i].t[0], s->wifi_live ? "Wi-Fi live" : "Wi-Fi off", "", s->wifi_live ? REGEN : W54, 0.17f, 0.1f);
+		if (gv[i].t[0] && !lv_obj_check_type(gv[i].t[0], &lv_obj_class)) { /* the 1x1's icons */
+			icon_color(gv[i].t[0], s->wifi_live ? REGEN : W38);
+			icon_color(gv[i].t[1], bc == W54 ? W38 : bc);
+			break;
+		}
+		char bt[32], lo[16];
+		size_t k = 0;
+		for (; b[k] && k + 1 < sizeof lo; k++) lo[k] = (char)tolower((unsigned char)b[k]);
+		lo[k] = 0;
+		snprintf(bt, sizeof bt, "Bluetooth: %s", lo);
+		grun_text(gv[i].t[0], s->wifi_live ? "Wi-Fi: live" : "Wi-Fi: not connected", "", s->wifi_live ? REGEN : W54, 0.17f, 0.1f);
 		grun_text(gv[i].t[1], bt, "", bc, 0.17f, 0.1f);
 		break;
 	}
 	case GW_TRIP: {
 		int k = g->arg[0] >= 0 && g->arg[0] < TRIPS ? g->arg[0] : 0;
-		set_text(gv[i].t[0], "TRIP · %s", trip_name[k]);
-		char d[16], e[16], wh[16] = "—", av[16] = "—", tm[16];
+		set_text(gv[i].t[0], k == TRIP_A || k == TRIP_B ? "%s" : "TRIP · %s", trip_name[k]);
+		char d[16], e[16], wh[16] = "", av[16] = "", tm[16];
 		double dist = s->kph ? trip[k].dist : trip[k].dist / 1.609344; /* (kept in km) */
 		snprintf(d, sizeof d, "%.1f", dist);
 		snprintf(e, sizeof e, "%.1f", trip[k].kwh);
 		if (dist > 0.5) snprintf(wh, sizeof wh, "%.0f", trip[k].kwh * 1000 / dist);
 		if (trip[k].moving > 30) snprintf(av, sizeof av, "%.0f", dist / (trip[k].moving / 3600));
 		snprintf(tm, sizeof tm, "%d:%02d", (int)(trip[k].moving / 3600), (int)trip[k].moving / 60 % 60);
-		const char *du = s->kph ? "km" : "mi";
-		float big = z.h == 1 ? 0.36f : z.w >= 4 ? 0.46f : 0.34f;
-		if (gv[i].t[1]) grun_text(gv[i].t[1], d, du, WHITE, big, 0.13f);
-		if (gv[i].t[2]) grun_text(gv[i].t[2], e, "kWh", WHITE, big, 0.13f);
-		if (gv[i].t[3]) grun_text(gv[i].t[3], wh, s->kph ? "Wh/km" : "Wh/mi", WHITE, big, 0.13f);
-		if (gv[i].t[4]) grun_text(gv[i].t[4], av, s->kph ? "km/h avg" : "mph avg", WHITE, big, 0.13f);
-		if (gv[i].t[5]) grun_text(gv[i].t[5], tm, "driven", WHITE, big, 0.13f);
+		const char *du = s->kph ? "km" : "mi", *whu = s->kph ? "Wh/km" : "Wh/mi";
+		float big = z.h == 1 ? 0.36f : z.w >= 4 ? 0.46f : 0.34f, small = z.w >= 4 ? 0.3f : big;
+		/* (none yet: a quiet dash, smaller) */
+#define TRIP_FIG(t, v, u, b) grun_text(t, (v)[0] ? (v) : "—", u, (v)[0] ? WHITE : W38, (v)[0] ? (b) : (b) * 0.6f, 0.13f)
+		if (z.h == 1 && wh[0]) TRIP_FIG(gv[i].t[2], wh, whu, big); /* (the 2x1: Wh/km, the figure for driving, once there is one) */
+		else if (gv[i].t[2]) TRIP_FIG(gv[i].t[2], e, "kWh", big);
+		if (gv[i].t[1]) TRIP_FIG(gv[i].t[1], d, du, big);
+		if (gv[i].t[3]) TRIP_FIG(gv[i].t[3], wh, whu, big);
+		if (gv[i].t[4]) TRIP_FIG(gv[i].t[4], av, s->kph ? "km/h avg" : "mph avg", small);
+		if (gv[i].t[5]) TRIP_FIG(gv[i].t[5], tm, "driven", small);
+#undef TRIP_FIG
 		break;
 	}
 	}
-	border(gv[i].card, grid_edit ? W38 : 0x00000000u, grid_edit ? px(1.5f) : 0);
+	gedge(i);
+}
+/* a card's edge: the edit mode's outline (the accent on the card being dragged and the one it would drop on); a button's
+ * hairline; none */
+static void gedge(int i)
+{
+	if (!gv[i].card) return;
+	if (grid_edit && (i == drop_i || (drag_on && i == drag_i))) border(gv[i].card, ACCENT, px(2));
+	else if (grid_edit) border(gv[i].card, W38, px(1.5f));
+	else if (gw[i].type == GW_ACT) border(gv[i].card, W12, 1);
+	else border(gv[i].card, 0x00000000u, 0);
 }
 
 /* ---- pages, building, showing ---- */
 static void grid_show_page(int p)
 {
 	grid_at = p < 0 ? 0 : p >= grid_pages ? grid_pages - 1 : p;
+	/* the page dots: 8 px, the page shown a 20 px pill, 12 px apart, in the foot's margin (none while editing: the toolbar's) */
+	float d = 8, pill = 20, gap = 12, x = (G.W - ((grid_pages - 1) * (d + gap) + pill)) / 2;
 	for (int k = 0; k < GRID_PAGES; k++) {
 		if (grid_page[k]) show(grid_page[k], k == grid_at);
 		if (grid_dots[k]) {
-			show(grid_dots[k], grid_pages > 1 && k < grid_pages && !gpj); /* (the Dash's picture covers the foot) */
+			show(grid_dots[k], grid_pages > 1 && k < grid_pages && !gpj && !grid_edit); /* (the Dash's picture covers the foot) */
 			fill(grid_dots[k], k == grid_at ? WHITE : W38);
+			place(grid_dots[k], x, G.H - GG.y0 / 2 - d / 2, k == grid_at ? pill : d, d);
+			x += (k == grid_at ? pill : d) + gap;
 		}
 	}
 }
 /* what the grid is built from: a change rebuilds it */
-static void grid_key(char *k, size_t n) { snprintf(k, n, "%d|%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, gpj, ST.grid); }
+static void grid_key(char *k, size_t n) { snprintf(k, n, "%d|%d|%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, gpj, grid_edit, ST.grid); }
 static void grid_rebuild(void)
 {
+	if (drag_i >= 0) return; /* a finger on a card (a long press going on into a drag): built again once it lifts */
+	grid_geom();
 	char key[sizeof grid_built];
 	grid_key(key, sizeof key);
 	if (!strcmp(key, grid_built)) return;
@@ -1079,14 +1259,11 @@ static void grid_rebuild(void)
 	for (int i = 0; i < GRID_MAX; i++) /* (each slot's: one past the list, a widget added before the next build, has none) */
 		if (i < gw_n && gv[i].page >= 0) gw_build(i);
 		else gv[i].card = NULL;
-	float d = px(5), gap = px(8), x = (G.W - (grid_pages * d + (grid_pages - 1) * gap)) / 2;
-	for (int k = 0; k < GRID_PAGES; k++) {
+	for (int k = 0; k < GRID_PAGES; k++)
 		if (!grid_dots[k]) {
 			grid_dots[k] = box(grid_root);
 			lv_obj_set_style_radius(grid_dots[k], LV_RADIUS_CIRCLE, 0);
 		}
-		place(grid_dots[k], x + k * (d + gap), G.H - GG.y0 / 2 - d / 2, d, d);
-	}
 	grid_show_page(grid_at);
 }
 /* the layout changed (edited): kept, saved, and built again at the next frame (never from inside a card's own event:
@@ -1109,6 +1286,7 @@ static void grid_swipe(lv_event_t *e)
 }
 
 /* ---- touch ---- */
+#define GP_RED "\002" /* a picker's word in red (its first byte, not shown) */
 static int grid_sel = -1;   /* the widget the edit menu is for */
 static int grid_pick_t = -1, grid_pick_g = -1, grid_pick_slot = -1; /* adding or changing: the type, the group, the
                                                                        * combo's slot (-1: a new widget) */
@@ -1118,6 +1296,7 @@ static char pick_buf[200][64];
 static void grid_toolbar(bool on);
 static void pick_group(int t);
 static void grid_menu(int i);
+static void grid_picker(const char *title, int n, const char *const *words, void (*cb)(int));
 /* The edit mode pauses Android Auto / the second projection (its picture's place may change, the toolbar would be under
  * the picture): down as it starts, the same mode up again once it has ended and the stop has gone through */
 static int edit_resume; /* 0 none, 1 Android Auto, 2 the second projection */
@@ -1166,6 +1345,7 @@ static void gw_tap(lv_event_t *e)
 		aa_look(&cert, &aa, &x);
 		/* the picture's widget: a start, or the map back after AA's own Exit; never a stop (its STOP does that) */
 		if (cert && (gv[i].h < 3 || access(PJ_AA_SESSION, F_OK) == 0 || (!aa && !x))) aa_tap(e);
+		else if (!cert && !x_btn) dash_ui_show(DASH_VIEW_SETTINGS); /* (no certificate: where to set it up) */
 		break;
 	}
 	case GW_LINKS: dash_ui_show(DASH_VIEW_SETTINGS); break;
@@ -1216,22 +1396,33 @@ static void gw_drag(lv_event_t *e)
 		lv_area_t a;
 		lv_obj_get_coords(gv[i].card, &a);
 		drag_i = i, drag_on = false, press_from = p, grab = (lv_point_t){p.x - a.x1, p.y - a.y1};
-		if (grid_edit) {
-			edit_touch_at = lv_tick_get();
-			grid_bar_at(gv[i].row >= 2); /* the toolbar clear of the card: at the top for the lower rows */
-		}
+		if (grid_edit) edit_touch_at = lv_tick_get();
 		return;
 	}
 	if (drag_i != i) return;
 	if (code == LV_EVENT_PRESSING) {
 		if (!grid_edit) return;
 		if (!drag_on && abs(p.x - from.x) + abs(p.y - from.y) < GG.ch * 0.15f) return;
-		if (!drag_on) drag_on = true, lv_obj_move_foreground(gv[i].card), fill(gv[i].card, 0x33FFFFFF);
+		if (!drag_on) { /* lifted: lighter, a shadow, a little see-through */
+			drag_on = true, lv_obj_move_foreground(gv[i].card), fill(gv[i].card, 0x33FFFFFF);
+			lv_obj_set_style_shadow_width(gv[i].card, ri(GG.ch * 0.2f), 0);
+			lv_obj_set_style_shadow_color(gv[i].card, rgb(BLACK), 0);
+			lv_obj_set_style_shadow_opa(gv[i].card, LV_OPA_70, 0);
+			lv_obj_set_style_opa(gv[i].card, LV_OPA_90, 0);
+		}
 		lv_obj_set_pos(gv[i].card, p.x - grab.x, p.y - grab.y);
+		drop_i = -1; /* the card it would drop on: outlined */
+		for (int j = 0; j < gw_n; j++) {
+			if (j == i || gv[j].page != grid_at || !gv[j].card) continue;
+			lv_area_t a;
+			lv_obj_get_coords(gv[j].card, &a);
+			if (p.x >= a.x1 && p.x <= a.x2 && p.y >= a.y1 && p.y <= a.y2) drop_i = j;
+		}
+		for (int j = 0; j < gw_n; j++) gedge(j);
 		return;
 	}
 	bool moved = drag_on, dropped = drag_on && code == LV_EVENT_RELEASED;
-	drag_i = -1, drag_on = false;
+	drag_i = -1, drag_on = false, drop_i = -1;
 	if (!dropped) {
 		if (moved) grid_built[0] = 0; /* a drag cut short: the card back in its place at the next frame */
 		return;
@@ -1266,7 +1457,7 @@ static void gw_long(lv_event_t *e)
 	(void)e;
 	if (grid_edit || press_moved()) return;
 	float v = S.gs[BS_SPEED];
-	if (!isnan(v) && v >= 5) return;
+	if (!isnan(v) && v > 3) return;
 	grid_edit = true, edit_touch_at = lv_tick_get();
 	grid_toolbar(true);
 	edit_pause();
@@ -1293,10 +1484,10 @@ static void grid_menu(int i)
 	if (g->type == GW_TRIP && (g->arg[0] == TRIP_A || g->arg[0] == TRIP_B)) pick_words[n] = "Reset", pick_list[n++] = 2;
 	if (i > 0) pick_words[n] = "Move earlier", pick_list[n++] = 3;
 	if (i + 1 < gw_n) pick_words[n] = "Move later", pick_list[n++] = 4;
-	pick_words[n] = "Remove", pick_list[n++] = 5;
+	pick_words[n] = GP_RED "Remove", pick_list[n++] = 5;
 	char title[96];
 	snprintf(title, sizeof title, "%s", g->type == GW_STAT ? bt_stats[g->arg[0]].name : g->type == GW_ACT ? cmdr_car_acts[g->arg[0]].name : gw_type[g->type].name);
-	list_dialog(title, n, pick_words, grid_menu_pick);
+	grid_picker(title, n, pick_words, grid_menu_pick);
 }
 static void grid_menu_pick(int k)
 {
@@ -1340,7 +1531,8 @@ static void gp_pick(lv_event_t *e)
 static void gp_close(lv_event_t *e) { (void)e; show(gp_scrim, false); }
 static void grid_picker(const char *title, int n, const char *const *words, void (*cb)(int))
 {
-	float m = GG.gap * 2, W = G.W - 2 * GG.x0, H = G.H - 2 * GG.y0, pad = GG.ch * 0.16f, row = GG.ch * 0.3f;
+	float m = GG.gap * 2, W = G.W - 2 * GG.x0, H = G.H - 2 * GG.y0, pad = GG.ch * 0.16f;
+	float row = fmaxf(GG.ch * 0.3f, fminf(48, GG.ch * 0.45f)); /* a finger's size: 48 px on the Dash */
 	float colw = fmaxf(GG.cw * 1.5f, px(140)), gap = GG.gap * 2;
 	if (!gp_scrim) {
 		gp_scrim = box(lv_layer_top());
@@ -1362,6 +1554,7 @@ static void grid_picker(const char *title, int n, const char *const *words, void
 	float top = pad * 0.8f + lv_obj_get_height(t) + pad * 0.5f;
 	lv_obj_t *body = box(p);
 	place(body, pad, top, W - 2 * pad, H - top - pad * 0.5f);
+	lv_obj_set_height(body, LV_SIZE_CONTENT); /* (the panel as tall as its rows, the grid's height at most: then it scrolls) */
 	lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_column(body, ri(gap), 0);
 	lv_obj_set_style_pad_row(body, ri(m), 0);
@@ -1376,19 +1569,26 @@ static void grid_picker(const char *title, int n, const char *const *words, void
 			lv_obj_set_width(col, ri(colw));
 			lv_obj_set_height(col, LV_SIZE_CONTENT);
 			lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+			lv_obj_set_style_pad_row(col, ri(GG.gap * 0.6f), 0);
 		}
+		/* a row: a button (filled), a heading (none); a word starting with GP_RED in red (Remove) */
+		bool red = words[k][0] == GP_RED[0];
 		lv_obj_t *r = box(col);
 		lv_obj_set_size(r, LV_PCT(100), ri(head ? row * 0.8f : row));
-		lv_obj_t *l = label(r, head ? gf(MEDIUM, 0.13f) : gf(REGULAR, 0.15f), head ? M3_PRIMARY : M3_ON_SURFACE);
+		lv_obj_t *l = label(r, head ? gf_min(MEDIUM, 0.13f, 15) : gf_min(REGULAR, 0.17f, 17), head ? M3_PRIMARY : red ? ALERT : M3_ON_SURFACE);
 		lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-		lv_obj_set_width(l, ri(colw - row * 0.3f));
-		lv_label_set_text(l, words[k] + head);
+		lv_obj_set_width(l, ri(colw - row * 0.5f));
+		lv_label_set_text(l, words[k] + (head || red));
 		align(l, LV_ALIGN_LEFT_MID, ri(row * 0.3f), 0);
 		lv_obj_set_style_radius(r, ri(row * 0.25f), 0);
-		if (!head) tappable(r, gp_pick, k, 0), pressed_look(r, 0x1FE6E0E9);
+		if (!head) fill(r, 0xFF38363Eu), tappable(r, gp_pick, k, 0), pressed_look(r, 0x40E6E0E9);
 		if (!head && words[0][0] != LD_HEAD[0]) col = NULL; /* (no headings: the next row is a cell of its own) */
 	}
 	gp_cb = cb;
+	lv_obj_update_layout(body);
+	float bh = fminf(lv_obj_get_height(body), H - top - pad * 0.5f), ph = top + bh + pad;
+	lv_obj_set_height(body, ri(bh));
+	place(p, GG.x0, GG.y0 + (H - ph) / 2, W, ph);
 	lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF);
 	lv_obj_move_foreground(gp_scrim);
 	show(gp_scrim, true);
@@ -1512,28 +1712,23 @@ static void grid_reset(lv_event_t *e)
 	static const char *const w[2] = {"Restore the default widgets", "Cancel"};
 	list_dialog("Restore the default widgets?", 2, w, grid_reset_yes);
 }
-/* the edit mode's buttons: along the foot, or the top while a card of the lower rows is touched */
-static void grid_bar_at(bool top)
-{
-	if (grid_bar) lv_obj_set_y(grid_bar, top ? ri(GG.y0) : ri(G.H - lv_obj_get_height(grid_bar) - GG.y0));
-}
 static void grid_toolbar(bool on)
 {
 	if (!grid_bar) {
 		grid_bar = box(lv_layer_top());
 		static const char *const word[5] = {"Add widget", "Car controls", "Default set", "Settings", "Done"};
 		static void (*const cb[5])(lv_event_t *) = {grid_add, grid_panel, grid_reset, grid_settings, grid_done};
-		/* in the grid's own units: a third of a cell tall, each about 1.6 cells wide (the panels' units are large on the Dash) */
-		float bw = fminf(GG.cw * 1.6f, (G.W - 2 * GG.x0) / 5.4f), bh = GG.ch * 0.34f, gap = GG.gap, w = 5 * bw + 4 * gap;
+		/* the edit mode's buttons in the strip under the grid (GG.bar tall), each about 1.6 cells wide */
+		float bw = fminf(GG.cw * 1.6f, (G.W - 2 * GG.x0) / 5.4f), bh = GG.bar, gap = GG.gap, w = 5 * bw + 4 * gap;
 		place(grid_bar, (G.W - w) / 2, G.H - bh - GG.y0, w, bh);
 		for (int k = 0; k < 5; k++) {
 			lv_obj_t *b = box(grid_bar);
 			place(b, k * (bw + gap), 0, bw, bh);
-			fill(b, k == 4 ? M3_PRIMARY : M3_DIALOG);
+			fill(b, k == 4 ? ACCENT : M3_DIALOG);
 			lv_obj_set_style_radius(b, ri(bh / 2), 0);
 			pressed_look(b, 0x40FFFFFF);
 			tappable(b, cb[k], 0, 0);
-			lv_obj_t *l = label(b, gf(MEDIUM, 0.13f), k == 4 ? M3_ON_PRIMARY : M3_ON_SURFACE);
+			lv_obj_t *l = label(b, gf_min(MEDIUM, 0.13f, 16), k == 4 ? BLACK : M3_ON_SURFACE);
 			lv_label_set_text(l, word[k]);
 			lv_obj_center(l);
 		}
@@ -1541,7 +1736,7 @@ static void grid_toolbar(bool on)
 	lv_obj_move_to_index(grid_bar, 0); /* under the dialogs and menus it opens (they share the top layer) */
 	show(grid_bar, on);
 	for (int i = 0; i < gw_n; i++)
-		if (gv[i].card) border(gv[i].card, on ? W38 : 0x00000000u, on ? px(1.5f) : 0);
+		gedge(i);
 }
 
 /* ---- the dash's side: made at the start, shown in place of the dash while it is on ---- */
