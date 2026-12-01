@@ -177,6 +177,27 @@ static void bluetooth_only(dash_state_t *s)
 	TEXT(s->arrive_clock, "1:54 AM");
 	s->route_len = 31.1f * 1.609344f, s->route_kwh = 9.5f, s->arrive_range = 225, s->range_drop = 57;
 	s->arrive_pct = 48, s->pct_drop = 10;
+	/* the Bluetooth grid's figures (core/bt_stats.h), as the Commander would push them on this drive */
+	static const struct { int k; float v; } g[] = {
+		{BS_SOC, 58}, {BS_RANGE, 175 * 1.609344f}, {BS_SPEED, 72}, {BS_POWER, 21.4f}, {BS_PACK_V, 371.2f}, {BS_PACK_A, 57.6f},
+		{BS_FRONT_KW, 8}, {BS_REAR_KW, 13}, {BS_PEDAL, 18}, {BS_GEAR, 'D'}, {BS_AUTOPILOT, 2}, {BS_SPEED_LIMIT, 70},
+		{BS_OUTSIDE, 12}, {BS_CABIN, 22.1f}, {BS_LV_V, 15.6f}, {BS_LV_A, 21.3f}, {BS_HV_V, 371.2f}, {BS_PACK_NEW, 84},
+		{BS_PACK_NOW, 81.76f}, {BS_PACK_LEFT, 47.9f}, {BS_BUFFER, 3.6f}, {BS_IDEAL_LEFT, 49.2f}, {BS_DEGRADATION, 2.7f},
+		{BS_CELL_MAX, 3.832f}, {BS_CELL_MIN, 3.828f}, {BS_CELL_AVG, 3.83f}, {BS_IMBALANCE, 4}, {BS_CELL_TMAX, 24.5f},
+		{BS_CELL_TMIN, 23}, {BS_HEATING, 0}, {BS_MAX_DISCHARGE, 248}, {BS_MAX_REGEN, 70}, {BS_REGEN_LEVEL, 100},
+		{BS_STATOR_F, 48}, {BS_STATOR_R, 61}, {BS_BRAKE, 0}, {BS_FAN, 4}, {BS_HVAC, 1}, {BS_AC, 1}, {BS_RECIRC, 0},
+		{BS_DEFOG, 0}, {BS_SEAT_FL, 2}, {BS_SEAT_FR, 0}, {BS_WHEEL_HEAT, 0}, {BS_FOLLOW, 3}, {BS_HANDS_ON, 0},
+		{BS_BLIND_L, 0}, {BS_BLIND_R, 0}, {BS_DOOR_FL, 0}, {BS_DOOR_FR, 0}, {BS_DOOR_RL, 0}, {BS_DOOR_RR, 0},
+		{BS_FRUNK, 0}, {BS_TRUNK, 0}, {BS_LOCKED, 1}, {BS_LOW_BEAM, 1}, {BS_HIGH_BEAM, 0}, {BS_DRL, 1},
+		{BS_TYRE_FL, 2.9f}, {BS_TYRE_FR, 2.9f}, {BS_TYRE_RL, 2.925f}, {BS_TYRE_RR, 2.9f}, {BS_BRAKE_FL, 86},
+		{BS_BRAKE_FR, 84}, {BS_BRAKE_RL, 52}, {BS_BRAKE_RR, 50}, {BS_NAV_DIST, 31.1f * 1.609344f}, {BS_NAV_MIN, 38},
+		{BS_NAV_PCT, 48}, {BS_NAV_DELAY, 4}, {BS_VOLUME, 6}, {BS_TRACK_LEN, 214}, {BS_TRACK_AT, 63},
+		{BS_AC_TOTAL, 2976}, {BS_DC_TOTAL, 5356}, {BS_REGEN_TOTAL, 2403}, {BS_USED_TOTAL, 8457}, {BS_BRIGHTNESS, 70}};
+	for (size_t i = 0; i < sizeof g / sizeof *g; i++) s->gs[g[i].k] = g[i].v;
+	TEXT(s->gtxt[DS_TITLE], "Long Way Home");
+	TEXT(s->gtxt[DS_ARTIST], "The Night Lanes");
+	TEXT(s->gtxt[DS_SOURCE], "Bluetooth");
+	TEXT(s->gtxt[DS_PLACE], "Boulevard Haussmann");
 }
 
 const scene_t scenes[] = {

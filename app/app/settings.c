@@ -106,13 +106,14 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
   st->unit_miles = st->unit_f = st->unit_psi = -1;
   st->basic = false;   // the phone layout's (the F133's): its full layout
   memcpy(st->cards, kCards, sizeof kCards);
+  st->grid_mode = DASH_GRID_BT;
   st->split_card = DASH_CARD_ENERGY, st->ring_page = DASH_RING_POWER;   // its split's card (the battery's), the power ring
   snprintf(st->tz, sizeof st->tz, "%s", cf->tz);
   snprintf(st->tz_conf, sizeof st->tz_conf, "%s", cf->tz);
   snprintf(st->panda_host, sizeof st->panda_host, "%s", cf->panda_host);
   st->panda_port = cf->panda_port;
   settings_car_saved = false;
-  char path[256], line[160];
+  char path[256], line[2048];   // (the grid's line is long)
   FILE *f;
   if (settings_root) {
     snprintf(path, sizeof path, "%s/settings.conf", settings_root);
@@ -140,6 +141,8 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
         else if (!strcmp(k, "unit_f")) st->unit_f = v < 0 ? -1 : !!v;
         else if (!strcmp(k, "unit_psi")) st->unit_psi = v < 0 ? -1 : !!v;
         else if (!strcmp(k, "basic")) st->basic = v;
+        else if (!strcmp(k, "grid_mode")) st->grid_mode = v >= DASH_GRID_OFF && v <= DASH_GRID_ALWAYS ? v : DASH_GRID_BT;
+        else if (!strcmp(k, "grid")) { if (strlen(val) < sizeof st->grid) strcpy(st->grid, val); }
         else if (!strcmp(k, "cards")) {   // four, left to right
           int c[4];
           if (sscanf(val, "%d , %d , %d , %d", &c[0], &c[1], &c[2], &c[3]) == 4)
@@ -240,7 +243,7 @@ int settings_save(dash_settings_t *st) {
   }
 
   int rc = 0;
-  char text[2048];
+  char text[4096];   // (the grid's line is long)
   snprintf(text, sizeof text,
            "minor_figures = %d\nclock_24h = %d\nbrightness_pct = %d\nfollow_car = %d\nfollow_offset = %d\nssh = %d\nrecord = %d\n"
            "car = %s\nsparse = %d\nwifi_first = %d\ntz = %s\npanda_host = %s\npanda_port = %d\nota_auto = %d\naa_low_res = %d\n"
@@ -263,6 +266,11 @@ int settings_save(dash_settings_t *st) {
       size_t k = strlen(text);
       snprintf(text + k, sizeof text - k, "slot%d = %s\n", i, now.slots[i]);
     }
+  if (now.grid_mode != DASH_GRID_BT || now.grid[0]) {   // the Bluetooth grid's mode and widgets, once changed
+    size_t k = strlen(text);
+    snprintf(text + k, sizeof text - k, "grid_mode = %d\n", now.grid_mode);
+    if (now.grid[0] && !strchr(now.grid, '\n')) k = strlen(text), snprintf(text + k, sizeof text - k, "grid = %s\n", now.grid);
+  }
   if (!(rc |= put(settings_root, "settings.conf", text, 0644))) settings_car_saved = true;
   if (wifi) {
     char dir[256];

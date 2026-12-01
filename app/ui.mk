@@ -19,6 +19,9 @@ DEV_FLAGS := $(DEVICE_DEFS) $(EXTRA_DEFS) -I$(UI_GEN)   # EXTRA_DEFS: a one-off 
 $(BUILD)/host/%.o: %.c port/sim/lv_conf.h ui/conf/lv_conf.h port/linux/lv_conf.h
 	@mkdir -p $(dir $@); $(HOST_CC) $(HOST_CFLAGS) $(DEV_FLAGS) -c $< -o $@
 $(BUILD)/host/ui/%.o $(BUILD)/host/port/sim/%.o: HOST_CFLAGS += $(WARN)
+# the UI's own headers (and the grid, built inside dash_ui.c): a change there rebuilds what reads them
+UI_DEPS := ui/dash_state.h ui/dash_ui.h ui/project_region.h core/bt_stats.h ui/grid.c
+$(BUILD)/host/ui/dash_ui.o $(BUILD)/arm-ui/ui/dash_ui.o $(BUILD)/host/port/sim/shots.o $(BUILD)/host/ui/scenes.o $(BUILD)/arm-ui/ui/scenes.o: $(UI_DEPS)
 $(BUILD)/host/ui/dash_ui.o $(BUILD)/host/port/sim/shots.o $(BUILD)/host/ui/scenes.o: ui/dash_ui.h ui/dash_state.h ui/scenes.h core/cmdr_msg.h \
   ui/project_region.h $(UI_GEN)/assets.h $(UI_GEN)/aa_icon.h
 $(BUILD)/host/dash-shots: $(patsubst %.c,$(BUILD)/host/%.o,port/sim/shots.c $(UI_SRC) $(UI_CORE) $(LVGL_SRC))

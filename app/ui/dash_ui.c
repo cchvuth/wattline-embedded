@@ -71,6 +71,7 @@ static struct {
 static float car_bar_r; /* the phone layout's full-screen pill's right end, by the buttons (init) */
 static int car_at[2];   /* the car panel button's place in the full layout (init); AA's is beside it */
 static bool strip(void);
+static void grid_init(lv_obj_t *scr); /* the Bluetooth grid (ui/grid.c, included before dash_ui_set) */
 /* the phone layout's basic layout (basic_layout) */
 static int card_slot[DASH_CARDS]; /* each card's slot (basic's 0..3; the split's SPLIT_SLOT, its buttons BAR_SLOT), -1 none */
 static float slot_x[5];           /* the slots' left edges and the last one's right edge, for the swipes */
@@ -81,7 +82,8 @@ static int layout_key = INT_MIN;       /* the parts as last shown: 0 the full la
 static float split_x;             /* the split's card's left edge (the ring left of it), for the swipes */
 /* the settings as last handed over (dash_ui_settings); the screen's edits go back through save() */
 static dash_settings_t ST = {.minor_figures = true, .brightness_pct = 80, .follow_car = true, .unit_miles = -1, .unit_f = -1, .unit_psi = -1,
-			      .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}};
+			      .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G},
+			      .grid_mode = DASH_GRID_BT};
 
 /* what this unit is called in its own texts: the Dash, or the phone layout's screen */
 #if DASH_PHONE_LAYOUT
@@ -1512,6 +1514,7 @@ void dash_ui_init(lv_obj_t *scr)
 		lv_obj_add_event_cb(ring, speedo_needle, LV_EVENT_DRAW_POST, NULL);
 	}
 	touch_init();
+	grid_init(scr);
 }
 
 /* ---------- set ---------- */
@@ -5548,6 +5551,8 @@ static void phone_layout(const dash_state_t *s)
 	set_g_phone(s, col_cx);
 }
 
+#include "grid.c"
+
 void dash_ui_set(const dash_state_t *s)
 {
 	S = *s;
@@ -5567,6 +5572,15 @@ void dash_ui_set(const dash_state_t *s)
 	}
 	if (want_pj && !pj_left && view == DASH_VIEW_DASH) dash_ui_show(DASH_VIEW_PROJECT);
 	else if (!want_pj && view == DASH_VIEW_PROJECT) dash_ui_show(DASH_VIEW_DASH);
+	/* The Bluetooth grid in the dash's place (docs/GRID.md): its widgets alone, the press's outcome in the snackbar */
+	if (grid_on(s)) {
+		grid_set(s);
+		set_snack(s);
+		P = *s;
+		first = false;
+		return;
+	}
+	grid_hide();
 	/* glows: indicators green in step with the flasher, blind spot red (also in the split); brake red at the foot */
 	bool gl = s->live && (s->blind_l || s->ind_l), gr = s->live && (s->blind_r || s->ind_r);
 	show(glow_l, gl);

@@ -55,7 +55,10 @@ typedef struct {
 	int ring_page;            /* basic's and the split's ring: DASH_RING_* (main.dart _ringPage); a swipe on it */
 	char slots[12][56];       /* the dash's twelve buttons (each side's six, the left first): "" its own, else the car panel
 	                           * action put there ("Group|Name", car_actions.dart homeSlots) */
+	int grid_mode;            /* the Bluetooth grid (docs/GRID.md): DASH_GRID_* */
+	char grid[1600];          /* its widgets, in order ("" the default set): ui/grid.c's text */
 } dash_settings_t;
+enum { DASH_GRID_OFF, DASH_GRID_BT, DASH_GRID_ALWAYS }; /* never; while Bluetooth is the only source (the default); always */
 /* the basic layout's cards, as the app's (main.dart _basicRow, kBasicCards: G is its drive card) */
 enum { DASH_CARD_ENERGY, DASH_CARD_G, DASH_CARD_CAR, DASH_CARD_BUTTONS, DASH_CARD_ROUTE, DASH_CARD_POWER, DASH_CARDS };
 /* the ring's faces (main.dart _ring's pages): the power ring, the speedometer (widgets.dart _Speedo) */
