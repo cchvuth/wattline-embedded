@@ -765,8 +765,9 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "grid-sizes-2", &s, -1);
 		swipe(W * 3 / 4, H / 2, W / 4, H / 2);
 		bad |= shot(d, out, "grid-sizes-3", &s, -1);
-		swipe(W / 4, H / 2, W * 3 / 4, H / 2);
-		swipe(W / 4, H / 2, W * 3 / 4, H / 2);
+		swipe(W * 3 / 4, H / 2, W / 4, H / 2);
+		bad |= shot(d, out, "grid-sizes-4", &s, -1);
+		for (int k = 0; k < 3; k++) swipe(W / 4, H / 2, W * 3 / 4, H / 2);
 		/* a long press: the edit mode; a tap on the first widget: its menu; its 4x2 picked: saved so */
 		dash_ui_set_settings_cb(on_save, NULL);
 		saves = 0;
