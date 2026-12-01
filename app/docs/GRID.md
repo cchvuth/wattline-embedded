@@ -44,7 +44,7 @@ grid goes.
 | Widget | Sizes | What each size shows |
 |---|---|---|
 | Stat (any one) | 1x1, 2x1, 2x2, 4x2 | the figure and unit; + label and a bar; a gauge; a large gauge with the session's lowest and highest |
-| Action (any one) | 1x1, 2x1, 2x2 | its icon; + its name and state; each of its options as a button |
+| Action (any one) | 1x1, 2x1, 2x2 | its name; + its group; each of its options as a button. Lit (the chips' light blue) while the car reports it on, over Bluetooth: a door, trunk or frunk open, a seat heater or cooler, the wheel heater, defrost, recirculation (Fresh: off), A/C, climate, bioweapon, vented windows, the beams and fog lights, locked, cruise / Autopilot, the gear set; a choice lit at the car's (follow distance, the massage's mode); the others plain. Its press out (the answer not back): an accent edge |
 | 3 in 1 | 2x1, 2x2 | any three stats, side by side; stacked with labels |
 | Trip | 2x1, 2x2, 4x2 | one period (Today, Since charge, Trip A, Trip B; a tap shows the next): distance, kWh, Wh/km, average speed, time; computed here from speed and pack power over time whatever shows, kept across restarts (settings.conf `trip=`); A and B reset from its menu |
 | Navigation | 2x1, 4x1, 4x2 | time to go (the figure, a traffic delay in amber) and the destination; + arrival, distance, charge at arrival; stacked: destination, time to go and arrival, distance and charge (amber under 10 %). The arrival in the dash's own 12 or 24 hours |

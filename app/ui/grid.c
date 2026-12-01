@@ -47,6 +47,8 @@ static struct {
 	int page, col, row, w, h;
 	float W, H;            /* the card's size, px */
 	float lo, hi;
+	int8_t rule;           /* a button: its state's rule in act_rules (-1 none known) */
+	bool pend;             /* a button: its press out, the answer not back yet */
 	float room[GV_TXT];    /* each run's room across, px (0: a label, or no fitting) */
 	float fit[GV_TXT];     /* each run's scale, fitted to its room for the text in fit_for */
 	char fit_num[GV_TXT][24], fit_unit[GV_TXT][12], fit_name[GV_TXT][12];
@@ -395,6 +397,69 @@ static lv_obj_t *gopt(lv_obj_t *card, int i, int j, float x, float y, float w, f
 	lv_obj_center(l);
 	return o;
 }
+/* ---- a button's state, as the car reports it over Bluetooth: lit while it is on (a door open, the heater on, the gear it
+ * sets); a button with choices lights the one the car is at. The functions with no state the Commander carries stay
+ * plain. ---- */
+enum { AR_ON, AR_OFF, AR_EQ, AR_GE, AR_OPT, AR_MASSAGE_L, AR_MASSAGE_R };
+static const struct { const char *group, *name; int8_t stat; uint8_t how; int16_t v; } act_rules[] = {
+	{"Open", "Trunk", BS_TRUNK, AR_ON, 0}, {"Open", "Frunk", BS_FRUNK, AR_ON, 0},
+	{"Open", "Front Left Door", BS_DOOR_FL, AR_ON, 0}, {"Open", "Front Right Door", BS_DOOR_FR, AR_ON, 0},
+	{"Open", "Rear Left Door", BS_DOOR_RL, AR_ON, 0}, {"Open", "Rear Right Door", BS_DOOR_RR, AR_ON, 0},
+	{"Autopilot", "Cruise Control", BS_AUTOPILOT, AR_EQ, 1}, {"Autopilot", "Autopilot", BS_AUTOPILOT, AR_GE, 2},
+	{"Autopilot", "Autopilot ON", BS_AUTOPILOT, AR_GE, 2}, {"Autopilot", "Follow Distance", BS_FOLLOW, AR_OPT, 0},
+	{"Heated Seats", "Toggle FL", BS_SEAT_FL, AR_ON, 0}, {"Heated Seats", "On/Off FL", BS_SEAT_FL, AR_ON, 0},
+	{"Heated Seats", "Toggle FR", BS_SEAT_FR, AR_ON, 0}, {"Heated Seats", "On/Off FR", BS_SEAT_FR, AR_ON, 0},
+	{"Heated Seats", "Toggle RL", BS_SEAT_RL, AR_ON, 0}, {"Heated Seats", "On/Off RL", BS_SEAT_RL, AR_ON, 0},
+	{"Heated Seats", "Toggle RR", BS_SEAT_RR, AR_ON, 0}, {"Heated Seats", "On/Off RR", BS_SEAT_RR, AR_ON, 0},
+	{"Heated Seats", "Toggle RC", BS_SEAT_RC, AR_ON, 0}, {"Heated Seats", "On/Off RC", BS_SEAT_RC, AR_ON, 0},
+	{"Seat Cooling", "Toggle FL", BS_COOL_FL, AR_ON, 0}, {"Seat Cooling", "On/Off FL", BS_COOL_FL, AR_ON, 0},
+	{"Seat Cooling", "Toggle FR", BS_COOL_FR, AR_ON, 0}, {"Seat Cooling", "On/Off FR", BS_COOL_FR, AR_ON, 0},
+	{"Seat Massage", "Left Seat Massage", -1, AR_MASSAGE_L, 0}, {"Seat Massage", "Right Seat Massage", -1, AR_MASSAGE_R, 0},
+	{"Climate Control", "Steering Wheel Heater", BS_WHEEL_HEAT, AR_ON, 0},
+	{"Climate Control", "Defog/Defrost", BS_DEFOG, AR_ON, 0},
+	{"Climate Control", "Recirculation Toggle", BS_RECIRC, AR_ON, 0}, {"Climate Control", "Recirculation On", BS_RECIRC, AR_ON, 0},
+	{"Climate Control", "Recirculation Fresh", BS_RECIRC, AR_OFF, 0},
+	{"Climate Control", "AC Toggle", BS_AC, AR_ON, 0}, {"Climate Control", "AC On", BS_AC, AR_ON, 0},
+	{"Climate Control", "Bioweapon Defence", BS_BIOWEAPON, AR_ON, 0},
+	{"Climate Control", "Climate System ON/OFF", BS_HVAC, AR_ON, 0},
+	{"Climate Control", "Vent Windows", BS_VENT_WINDOWS, AR_ON, 0},
+	{"Headlights", "High Beam", BS_HIGH_BEAM, AR_ON, 0}, {"Headlights", "Low Beam", BS_LOW_BEAM, AR_ON, 0},
+	{"Headlights", "Fog Lights (beta)", BS_FOG_F, AR_ON, 0}, {"Headlights", "Fog Lights Rear (beta)", BS_FOG_R, AR_ON, 0},
+	{"Headlights", "Fog Lights all (beta)", BS_FOG_F, AR_ON, 0},
+	{"Gear Shift", "Set to P", BS_GEAR, AR_EQ, 'P'}, {"Gear Shift", "Set to R", BS_GEAR, AR_EQ, 'R'},
+	{"Gear Shift", "Set to N", BS_GEAR, AR_EQ, 'N'}, {"Gear Shift", "Set to D", BS_GEAR, AR_EQ, 'D'},
+	{"Lock / Unlock", "Toggle", BS_LOCKED, AR_ON, 0}, {"Lock / Unlock", "Lock", BS_LOCKED, AR_ON, 0},
+};
+static int act_rule(int k)
+{
+	for (int r = 0; r < (int)(sizeof act_rules / sizeof *act_rules); r++)
+		if (!strcmp(act_rules[r].group, cmdr_car_acts[k].group) && !strcmp(act_rules[r].name, cmdr_car_acts[k].name)) return r;
+	return -1;
+}
+/* [j]: the option, or -1 the button as a whole (one with choices shown as its name: lit only for a massage running);
+ * lit as the car reports it now (no data: not lit) */
+static bool act_lit(int r, int k, int j, const dash_state_t *s)
+{
+	if (r < 0 || !s->live) return false;
+	if (j < 0 && cmdr_car_acts[k].n == 1) j = 0;
+	int opt = j >= 0 ? cmdr_car_opts[cmdr_car_acts[k].first + j].state : -1;
+	switch (act_rules[r].how) {
+	case AR_MASSAGE_L: return j < 0 ? massage_mode(s->massage_l) : s->massage_l == opt;
+	case AR_MASSAGE_R: return j < 0 ? massage_mode(s->massage_r) : s->massage_r == opt;
+	default: break;
+	}
+	if (j < 0) return false;
+	float v = s->gs[act_rules[r].stat];
+	if (isnan(v)) return false;
+	switch (act_rules[r].how) {
+	case AR_ON: return v != 0;
+	case AR_OFF: return v == 0;
+	case AR_EQ: return lroundf(v) == act_rules[r].v;
+	case AR_GE: return v >= act_rules[r].v;
+	case AR_OPT: return lroundf(v) == opt;
+	default: return false;
+	}
+}
 static void gw_build(int i)
 {
 	const gwid_t *g = &gw[i];
@@ -472,6 +537,7 @@ static void gw_build(int i)
 		char two[96];
 		fill(c, GRID_CTL);
 		pressed_look(c, 0x40FFFFFF);
+		gv[i].rule = (int8_t)act_rule(g->arg[0]), gv[i].pend = false;
 		if (z.w == 1) {
 			gv[i].t[0] = glabel(c, MEDIUM, 0.2f, WHITE);
 			two_lines(a->name, two, sizeof two);
@@ -496,7 +562,7 @@ static void gw_build(int i)
 				for (int j = 0; j < n; j++) {
 					const char *w = cmdr_car_words[a->first + j];
 					const char *colon = strstr(w, ": ");
-					gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, colon ? colon + 2 : w);
+					gv[i].t[2 + j] = gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, colon ? colon + 2 : w);
 				}
 			}
 		}
@@ -974,8 +1040,21 @@ static void gw_set(int i, const dash_state_t *s)
 		gbar_set(gv[i].bar, isnan(v) ? NAN : v, 1, col);
 		break;
 	}
-	case GW_ACT:
-		break; /* (its words are fixed; the press's outcome shows in the snackbar) */
+	case GW_ACT: { /* lit as the car is (the light blue of the dash's chips, dark words); its press out: the accent edge */
+		const cmdr_car_act *a = &cmdr_car_acts[g->arg[0]];
+		int r = gv[i].rule;
+		gv[i].pend = s->press_pending >= ACT_COUNT + a->first && s->press_pending < ACT_COUNT + a->first + a->n;
+		bool opts = gv[i].t[2] != NULL, lit = !opts && act_lit(r, g->arg[0], -1, s);
+		if (!drag_on || drag_i != i) fill(gv[i].card, lit ? LIT : GRID_CTL);
+		if (gv[i].t[0]) text_color(gv[i].t[0], lit ? (z.w == 1 ? BLACK : 0x99000000u) : z.w == 1 ? WHITE : W54);
+		if (gv[i].t[1]) text_color(gv[i].t[1], lit ? BLACK : WHITE);
+		for (int j = 0; opts && j < 4 && gv[i].t[2 + j]; j++) {
+			bool on = act_lit(r, g->arg[0], j, s);
+			fill(gv[i].t[2 + j], on ? LIT : 0xFF2A2A30u);
+			text_color(lv_obj_get_child(gv[i].t[2 + j], 0), on ? BLACK : WHITE);
+		}
+		break;
+	}
 	case GW_COMBO:
 	{
 		float big = z.h == 1 ? 0.4f : 0.42f, f = 1;   /* the three at one size: the smallest any of them needs */
@@ -1208,6 +1287,7 @@ static void gedge(int i)
 	if (!gv[i].card) return;
 	if (grid_edit && (i == drop_i || (drag_on && i == drag_i))) border(gv[i].card, ACCENT, px(2));
 	else if (grid_edit) border(gv[i].card, W38, px(1.5f));
+	else if (gw[i].type == GW_ACT && gv[i].pend) border(gv[i].card, ACCENT, px(2)); /* (its press out) */
 	else if (gw[i].type == GW_ACT) border(gv[i].card, W12, 1);
 	else border(gv[i].card, 0x00000000u, 0);
 }
@@ -1942,6 +2022,13 @@ int dash_ui_bt_fields(uint8_t *out, int cap)
 		case GW_POWER: GF(28, 29); if (big) GF(51, 53, 33, 32); break;
 		case GW_BATTERY: GF(35, 36, 37, 111, 112); if (big) GF(42, 43, 44, 49); break;
 		case GW_TYRES: GF(132, 133, 134, 135); break;
+		case GW_ACT: { /* its state's fields */
+			int r = gv[i].card ? gv[i].rule : act_rule(g->arg[0]);
+			if (r >= 0 && act_rules[r].how == AR_MASSAGE_L) GF(130);
+			else if (r >= 0 && act_rules[r].how == AR_MASSAGE_R) GF(131);
+			else if (r >= 0) gfield_add(has, bt_stat_fields[act_rules[r].stat], 5);
+			break;
+		}
 		case GW_WARN: GF(113, 114, 115, 116, 117, 118, 106, 107, 132, 133, 134, 135); break;
 		default: break;
 		}

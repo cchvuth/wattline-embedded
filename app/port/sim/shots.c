@@ -793,6 +793,23 @@ int main(int argc, char **argv)
 		st.grid[0] = 0;
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-default", &s, -1);
+		{ /* the buttons lit as the car is: the trunk open, the driver's seat heater on, locked, recirculation off (Fresh
+		   * lit), the follow distance at 3, a massage running, the press out on Frunk (its edge) */
+			dash_state_t b = s;
+			b.gs[BS_TRUNK] = 1, b.gs[BS_SEAT_FL] = 2, b.gs[BS_LOCKED] = 1, b.gs[BS_RECIRC] = 0, b.gs[BS_FOLLOW] = 3;
+			b.gs[BS_FRUNK] = 0, b.massage_l = 3, b.press_pending = -1;
+			for (int k = 0; k < cmdr_car_act_count; k++)
+				if (!strcmp(cmdr_car_acts[k].group, "Open") && !strcmp(cmdr_car_acts[k].name, "Frunk"))
+					b.press_pending = (int16_t)(ACT_COUNT + cmdr_car_acts[k].first);
+			snprintf(st.grid, sizeof st.grid, "%s",
+				 "act:1x1:Open|Trunk;act:1x1:Open|Frunk;act:1x1:Heated Seats|Toggle FL;act:1x1:Lock / Unlock|Lock;"
+				 "act:2x1:Climate Control|Recirculation Fresh;act:2x1:Seat Massage|Left Seat Massage;"
+				 "act:2x2:Autopilot|Follow Distance;act:2x2:Seat Massage|Left Seat Massage;act:1x1:Open|Glovebox");
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-buttons-lit", &b, -1);
+			st.grid[0] = 0;
+			dash_ui_settings(&st);
+		}
 		st.grid_bg = 20; /* the cards lighter (the settings' Widget background) */
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-bg-20", &s, -1);
