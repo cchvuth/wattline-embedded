@@ -6,7 +6,7 @@
 
 - `app/` — LVGL head-unit application (dashboard UI, wireless Android Auto receiver and its video decoder), one source
   for every device: `app/device/<name>.mk` holds what differs
-- `os/`  — Buildroot firmware for the T113 Dash, Enhauto's S3XY Dash (kernel, packages, overlays; R0–R4)
+- `os-t113/`  — Buildroot firmware for the T113 Dash, Enhauto's S3XY Dash (kernel, packages, overlays; R0–R4)
 - `os-f133/` — Buildroot firmware for the SRNUBI T313D screen (Allwinner F133), started from its SD card (a card image, like the Dash's): see [os-f133/README.md](os-f133/README.md)
 
 The phone app with the same dash is [cchvuth/wattline](https://github.com/cchvuth/wattline) (Android): it shows
@@ -109,11 +109,11 @@ cc -O2 -Wall -DAA_BT $(pkg-config --cflags gio-2.0 gio-unix-2.0) -o aa app/aa/aa
    -lssl -lcrypto $(pkg-config --libs gio-2.0 gio-unix-2.0) && ./aa --selftest
 ```
 
-### Firmware image (`os/`)
+### Firmware image (`os-t113/`)
 
 Buildroot 2026.02 in a Docker container (`debian:stable`), with a persistent volume for the Buildroot tree and its output. Container packages: `build-essential make rsync pkg-config file bc cpio python3 git wget unzip` (plus `libssl-dev libglib2.0-dev` for host builds of the receiver).
 
-Mounts the build expects: `os/` at `/ext` (the `BR2_EXTERNAL` tree), `app/` at `/native` (the dash program and the Android Auto receiver are built from it), and `os/radio/` at `/radio` (the RTL8733BS Wi-Fi driver source, Realtek's vendor driver, GPL-2.0: see [os/radio/README.md](os/radio/README.md)). CI builds and tests the app and the firmware's tools, not the image (a full Buildroot build).
+Mounts the build expects: `os-t113/` at `/ext` (the `BR2_EXTERNAL` tree), `app/` at `/native` (the dash program and the Android Auto receiver are built from it), and `os-t113/radio/` at `/radio` (the RTL8733BS Wi-Fi driver source, Realtek's vendor driver, GPL-2.0: see [os-t113/radio/README.md](os-t113/radio/README.md)). CI builds and tests the app and the firmware's tools, not the image (a full Buildroot build).
 
 ```
 make O=<output dir> BR2_EXTERNAL=/ext dash_r4_defconfig
@@ -122,7 +122,7 @@ make O=<output dir>
 
 Rebuild single packages in an existing output tree: `make BR2_EXTERNAL=/ext wattline-aa-rebuild spike-vdec-rebuild` (run in the output dir).
 
-After a change to the kernel's configuration (any `os/board/dash/linux-r*.fragment`), its patches (`os/board/dash/patches*/linux/`) or its version, run `make BR2_EXTERNAL=/ext linux-dirclean rtl8733bs-dirclean rtl8733bs-cc-dirclean` before `make`. Buildroot applies the patches only when it unpacks the kernel. The Wi-Fi modules are built outside the kernel, and one built for the old kernel still loads, after which Wi-Fi is gone.
+After a change to the kernel's configuration (any `os-t113/board/dash/linux-r*.fragment`), its patches (`os-t113/board/dash/patches*/linux/`) or its version, run `make BR2_EXTERNAL=/ext linux-dirclean rtl8733bs-dirclean rtl8733bs-cc-dirclean` before `make`. Buildroot applies the patches only when it unpacks the kernel. The Wi-Fi modules are built outside the kernel, and one built for the old kernel still loads, after which Wi-Fi is gone.
 
 ### Private additions
 
@@ -142,10 +142,10 @@ Cards burned from v0.3.0 on update themselves from this repo's releases (`dash-u
 To publish an update, build the image, then make the release's update assets and upload everything in the folder to the release:
 
 ```
-os/board/dash/mk-ota.sh <output dir>/images <private key> <release folder>
+os-t113/board/dash/mk-ota.sh <output dir>/images <private key> <release folder>
 ```
 
-This writes `wattline-ota-<version>.tar.gz` (the version comes from the image's own `/etc/image-id`), then `SHA256SUMS` over every file in the folder (put `sdcard.img.xz` and the F133's `wattline-f133-sdcard-<version>.img.xz` there first) and `SHA256SUMS.sig` (Ed25519). A release carries both devices' bundles (the F133's `os-f133/board/f133/mk-ota.sh` writes into the same folder first): each updater reads only the 20 latest releases, so a run of releases for one device would hide the other's. The private key is never in the repo or a release; the image carries only its public half (`os/board/dash/wattline-ota.pub.raw`). Tests, each run in a scratch container (see their headers): `os/board/dash/test/dash-update-test.sh` (the updater against a local HTTPS release server) and `os/board/dash/test/dash-scr-test.sh` (the boot script in U-Boot's sandbox).
+This writes `wattline-ota-<version>.tar.gz` (the version comes from the image's own `/etc/image-id`), then `SHA256SUMS` over every file in the folder (put `sdcard.img.xz` and the F133's `wattline-f133-sdcard-<version>.img.xz` there first) and `SHA256SUMS.sig` (Ed25519). A release carries both devices' bundles (the F133's `os-f133/board/f133/mk-ota.sh` writes into the same folder first): each updater reads only the 20 latest releases, so a run of releases for one device would hide the other's. The private key is never in the repo or a release; the image carries only its public half (`os-t113/board/dash/wattline-ota.pub.raw`). Tests, each run in a scratch container (see their headers): `os-t113/board/dash/test/dash-update-test.sh` (the updater against a local HTTPS release server) and `os-t113/board/dash/test/dash-scr-test.sh` (the boot script in U-Boot's sandbox).
 
 ## License
 

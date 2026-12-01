@@ -6,8 +6,8 @@
 #   sh os-f133/test/test_nolog.sh
 R=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$R" || exit 1
-A=os-f133/board/f133/overlay/usr/sbin/nolog B=os/board/dash/rootfs_overlay_r3/usr/sbin/nolog
-O="os-f133/board/f133/overlay os/board/dash/rootfs_overlay_r3 os/board/dash/rootfs_overlay_r4"
+A=os-f133/board/f133/overlay/usr/sbin/nolog B=os-t113/board/dash/rootfs_overlay_r3/usr/sbin/nolog
+O="os-f133/board/f133/overlay os-t113/board/dash/rootfs_overlay_r3 os-t113/board/dash/rootfs_overlay_r4"
 bad=0
 fail() { echo "FAIL  $*"; bad=$((bad + 1)); }
 cmp -s $A $B || fail "the T113's and the F133's nolog differ"

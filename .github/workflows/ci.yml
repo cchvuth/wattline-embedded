@@ -1,7 +1,7 @@
 name: CI
 
 # Builds + tests the head-unit app (app/, both device profiles) and the firmwares' C tools on every push/PR.
-# The full firmware IMAGES (os/, os-f133/) are Buildroot builds (toolchain + kernel + packages, ~1-2 h);
+# The full firmware IMAGES (os-t113/, os-f133/) are Buildroot builds (toolchain + kernel + packages, ~1-2 h);
 # they are not built here yet — see "Firmware image" in the README.
 #
 # The app's signal tables (app/build/signals_gen.h, test_decode.c) are generated from the Flutter app
@@ -17,7 +17,7 @@ jobs:
   app-tests:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (os/, os-f133/, app/)
+      - name: Checkout (os-t113/, os-f133/, app/)
         uses: actions/checkout@v5
       - name: Install build deps
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential python3 pkg-config libglib2.0-dev
@@ -66,6 +66,6 @@ jobs:
       - uses: actions/checkout@v5
       - name: The updater (dash-update) against a local HTTPS release server, in a scratch container
         run: |
-          docker run --rm -v "$PWD/os:/ext:ro" debian:stable sh -c 'apt-get update -qq && apt-get install -y -qq \
+          docker run --rm -v "$PWD/os-t113:/ext:ro" debian:stable sh -c 'apt-get update -qq && apt-get install -y -qq \
             busybox curl openssl ca-certificates python3 gcc libc6-dev libssl-dev util-linux >/dev/null && \
             sh /ext/board/dash/test/dash-update-test.sh /ext'

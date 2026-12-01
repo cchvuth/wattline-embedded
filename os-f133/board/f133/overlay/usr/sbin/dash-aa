@@ -17,7 +17,7 @@
 # phone would keep retrying Android Auto), so a phone paired before comes back at the start; one that has not by
 # itself is called (AT#CC, the MCU's last device).
 #
-# The radio, as the T113: the station's link is dropped for the session (wpa_cli disconnect, reconnect at stop) so the
+# The radio, as the T113: the station's link is dropped for the session (wpa_cli disconnect; started anew at stop) so the
 # one radio serves the AP alone on its channel; the car link rides the Commander's Bluetooth meanwhile. The AP gets an
 # interface of its own (ap0, beside wlan0); if ap0 cannot be made or its AP does not start, or with /data/wifi/aa-solo,
 # the AP takes wlan0 and the station stops until stop. Either way a settings save
@@ -204,7 +204,7 @@ start|extra|restore)
 	# (the dash starts first, S05dash; the driver loads after it, in the background, ~5 s: S05wifi)
 	# as the T113: the station's link dropped for the session, so the radio serves the AP alone on its own channel (one
 	# radio hopping between the car's Wi-Fi and the AP's channel dropped the phone); during AA the car link rides the
-	# Commander's Bluetooth. wpa_cli disconnect holds until reconnect (stop): no auto-rejoin fighting the AP. Asked until
+	# Commander's Bluetooth. wpa_cli disconnect holds until stop starts the station anew: no auto-rejoin fighting the AP. Asked until
 	# the station says so (10 s): one whose wpa_supplicant was still starting (a restore at boot) did not hear a single ask
 	station_off
 	# the kernel's rules for the device's country (wireless-regdb; the boot's load came before the root was there)

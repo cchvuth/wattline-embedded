@@ -14,7 +14,7 @@ A difference neither can express becomes a profile define or a dash.conf key, ne
 
 | | T113: the S3XY Dash (`device/t113.mk`) | F133: the SRNUBI T313D screen (`device/f133.mk`) |
 |---|---|---|
-| Toolchain, CPU flags (`ARM_CC`, `DEVICE_CPU`) | the T113 image's Buildroot ARM gcc (`os/`), Cortex-A7 NEON | the F133 image's Buildroot RISC-V gcc (`os-f133/`), the C906's own instructions |
+| Toolchain, CPU flags (`ARM_CC`, `DEVICE_CPU`) | the T113 image's Buildroot ARM gcc (`os-t113/`), Cortex-A7 NEON | the F133 image's Buildroot RISC-V gcc (`os-f133/`), the C906's own instructions |
 | Canvas (`PJ_PANEL_W` x `PJ_PANEL_H`) | 1920x480, under a housing that hides the top corners | 1920x720 (the 720x1920 panel turned) |
 | Layout set (`DASH_PHONE_LAYOUT`) | the Dash's strip and its split | the phone app's: full, basic (tap the gear; two cards a side, swipe up or down; the ring to the speedometer), split (the buttons over the picture; the ring and a card beside it, swiped likewise) |
 | Android Auto picture (`PJ_RGN_X/Y/W/H`, `ui/project_region.h`) | x 120, y 0, 1160x480 | x 0, y 180, 960x540 |
