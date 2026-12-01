@@ -89,6 +89,7 @@ void dash_ui_show(int view); /* also opened and closed by touch */
 int dash_ui_bt_fields(uint8_t *out, int cap);
 lv_obj_t *dash_ui_grid(void); /* the grid's layer (the shots look in it: the dash stays under it) */
 extern const char *dash_ui_pj_marker; /* "/run/dash-project": an AA session is up (aa serve raises it) */
+extern const char *dash_ui_pj_region; /* PJ_REGION: the grid's Android Auto widget offers its region there */
 extern const char *dash_ui_aa_cert;   /* "/etc/wattline/aa.crt": the AA button only with a head-unit certificate */
 extern const char *dash_ui_aa_up;     /* "/run/dash-aa": Android Auto is on (dash-aa start raises it) */
 /* The second projection button, left of AA: only where an addition kept outside this repository put its hook and its

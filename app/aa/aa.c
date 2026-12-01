@@ -300,7 +300,7 @@ static int msg_wrap(uint8_t *out, size_t cap, uint16_t id, const uint8_t *pb, si
 static uint16_t msg_id(const uint8_t *p, size_t n) { return n >= 2 ? (uint16_t)((p[0] << 8) | p[1]) : 0; }
 
 // What the phone is asked to render: a 720p frame with margins, so the UI it lays out in the frame's middle is
-// exactly the panel's picture rectangle (PJ_RGN_W x PJ_RGN_H), pixel for pixel: no scaling, so no stretch or blur.
+// exactly the panel's picture rectangle (this session's region: rg.w x rg.h), pixel for pixel: no scaling, so no stretch or blur.
 // The decoder shows that middle window. Touches are NOT in frame coordinates: a current phone takes them in its UI
 // area (the frame minus the margins; a phone's AA displays there are e.g. an 80x480 rail + a 1080x480 app = 1160x480). Frame
 // coordinates (headunit's 2018 way, +half the margins) landed every tap that offset low-right on the unit.
@@ -310,13 +310,59 @@ static uint16_t msg_id(const uint8_t *p, size_t n) { return n >= 2 ? (uint16_t)(
 // ponytail: the phone scales its UI by the density; 160 is a first value for this panel (110 keeps the 480p layout
 // alike), tune both on the unit.
 typedef struct { int res, fw, fh, uw, uh, dpi, fps; } aa_video_t;   // frame w x h, the UI area in it, density, AA_FPS_*
-static const aa_video_t AA_VIDEO_720 = {AA_RES_720p, 1280, 720, PJ_RGN_W, PJ_RGN_H, 160, AA_FPS_30};
-// the 480p UI area's height: the picture's shape at 800 wide, rounded up to 4s (the phone centres it, so each margin is
-// even, as NV12 needs) as the decoder takes its window: 332 on the Dash, 452 on the F133
-#define AA_LOW_UH (((800 * PJ_RGN_H + PJ_RGN_W - 1) / PJ_RGN_W + 3) & ~3)
-static const aa_video_t AA_VIDEO_480 = {AA_RES_480p, 800, 480, 800, AA_LOW_UH, 110, AA_FPS_30};
-_Static_assert((1280 - PJ_RGN_W) % 4 == 0 && (720 - PJ_RGN_H) % 4 == 0 && PJ_RGN_W <= 1280 && PJ_RGN_H <= 720 &&
-	       AA_LOW_UH <= 480 && (480 - AA_LOW_UH) % 4 == 0, "the UI area must fit its frame, centred on even pixels");
+_Static_assert(PJ_RGN_W % 4 == 0 && PJ_RGN_H % 4 == 0 && PJ_RGN_W <= 1280 && PJ_RGN_H <= 720 && PJ_RGN_Y % 2 == 0,
+	       "the UI area must fit its frame, centred on even pixels");
+// The picture's place on the canvas this session: the build's (the split), or the dash's grid widget's (PJ_REGION,
+// "X Y W H", read as each session's decoder starts); touches and the decoder follow it.
+typedef struct { int x, y, w, h; } rgn_t;
+static rgn_t rg = {PJ_RGN_X, PJ_RGN_Y, PJ_RGN_W, PJ_RGN_H};
+// A region the phone and the decoder can take: W and H in 4s (the UI area centred on even pixels, as NV12 needs; the
+// decoder's fast path), Y even, inside the canvas and the 720p frame; the Dash's decoder draws only the panel's full height.
+static int rgn_ok(rgn_t r)
+{
+	return r.x >= 0 && r.y >= 0 && r.w >= 320 && r.h >= 240 && r.w <= 1280 && r.h <= 720 && r.w % 4 == 0 && r.h % 4 == 0 &&
+	       r.y % 2 == 0 && r.x + r.w <= PJ_PANEL_W && r.y + r.h <= PJ_PANEL_H &&
+	       (!(PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H) || (r.y == 0 && r.h == PJ_PANEL_H));
+}
+static rgn_t rgn_read(const char *path)   // the dash's region, else the build's
+{
+	rgn_t r = {PJ_RGN_X, PJ_RGN_Y, PJ_RGN_W, PJ_RGN_H}, f;
+	FILE *fp = fopen(path, "r");
+	if (!fp) return r;
+	int n = fscanf(fp, "%d %d %d %d", &f.x, &f.y, &f.w, &f.h);
+	fclose(fp);
+	if (n == 4 && rgn_ok(f)) return f;
+	fprintf(stderr, "aa: %s: not a region the picture can take: the split's\n", path);
+	return r;
+}
+// The dash's marker of a session's picture (/run/dash-project): empty for the split's place, "X Y W H" for the grid
+// widget's this session took. Whole or not at all (renamed over): the dash reads it as it appears.
+static void marker_up(void)
+{
+	FILE *mk = fopen("/run/dash-project.new", "w");
+	if (mk) {
+		if (rg.x != PJ_RGN_X || rg.y != PJ_RGN_Y || rg.w != PJ_RGN_W || rg.h != PJ_RGN_H) fprintf(mk, "%d %d %d %d\n", rg.x, rg.y, rg.w, rg.h);
+		if (fclose(mk) || rename("/run/dash-project.new", "/run/dash-project")) unlink("/run/dash-project.new");
+	}
+	if (access("/run/dash-project", F_OK)) close(open("/run/dash-project", O_CREAT | O_WRONLY | O_CLOEXEC, 0644));   /* (the split's, then) */
+}
+static aa_video_t video_720(rgn_t r)
+{
+	// ponytail: the phone scales its UI by the density; 160 for the split's 480 / 540 rows, less for a smaller widget
+	// (AA lays out in dp: about 800 x 480 of them at least); tune on the unit
+	int kw = r.w * 160 / 800, kh = r.h * 160 / 480, dpi = kw < kh ? kw : kh;
+	if (dpi > 160) dpi = 160;
+	return (aa_video_t){AA_RES_720p, 1280, 720, r.w, r.h, dpi < 110 ? 110 : dpi, AA_FPS_30};
+}
+// the 480p UI area: the picture's shape at 800 wide, its height rounded up to 4s (the phone centres it, so each margin
+// is even) as the decoder takes its window (332 on the Dash, 452 on the F133); a taller shape: 480 high, narrower
+static aa_video_t video_480(rgn_t r)
+{
+	int uw = 800, uh = ((800 * r.h + r.w - 1) / r.w + 3) & ~3;
+	if (uh > 480) uh = 480, uw = (480 * r.w / r.h) & ~3;
+	return (aa_video_t){AA_RES_480p, 800, 480, uw, uh, 110, AA_FPS_30};
+}
+#define AA_VIDEO_720 video_720(rg)
 static aa_video_t vid = {AA_RES_720p, 1280, 720, PJ_RGN_W, PJ_RGN_H, 160, AA_FPS_30};   // this session's (touches: its UI area)
 #define AA_SETTINGS "/data/settings.conf"   // the dash's (app/settings.c)
 static int setting_on(const char *key)   // a switch of the dash's settings ("key = 1"), any non-zero as the app reads it
@@ -331,7 +377,7 @@ static int setting_on(const char *key)   // a switch of the dash's settings ("ke
 }
 static aa_video_t video_wanted(void)   // the settings' lower resolution, read at each connection; 30 fps (the panel's most)
 {
-	return setting_on("aa_low_res") ? AA_VIDEO_480 : AA_VIDEO_720;
+	return setting_on("aa_low_res") ? video_480(rg) : video_720(rg);
 }
 
 // one audio-sink ChannelDescriptor (PCM 16-bit at the given rate/channels)
@@ -432,8 +478,8 @@ static size_t build_touch(uint8_t *buf, size_t cap, uint64_t ts, uint32_t x, uin
 static int msg_selftest(void)
 {
 	for (int mode = 0; mode < 3; mode++) {   // 720p, the lower setting's 480p, 720p at 60 frames a second
-	aa_video_t v60 = AA_VIDEO_720; v60.fps = AA_FPS_60;
-	const aa_video_t *vm = mode == 1 ? &AA_VIDEO_480 : mode == 2 ? &v60 : &AA_VIDEO_720;
+	aa_video_t v720 = AA_VIDEO_720, v480 = video_480(rg), v60 = v720; v60.fps = AA_FPS_60;
+	const aa_video_t *vm = mode == 1 ? &v480 : mode == 2 ? &v60 : &v720;
 	uint8_t sdr[512]; size_t sn = build_service_discovery_response(sdr, sizeof sdr, vm);
 	if (!sn || !pb_ok(sdr, sn)) die("msg: build SDR");
 	pb_in in = { sdr, sn, 0 }; pb_val f; int found = 0, nch = 0;
@@ -483,7 +529,8 @@ static int msg_selftest(void)
 
 	// frame-wrap a message and read the id + body back
 	uint8_t payload[600], frame[620];
-	uint8_t sdr[512]; size_t sn = build_service_discovery_response(sdr, sizeof sdr, &AA_VIDEO_720);
+	aa_video_t v720 = AA_VIDEO_720;
+	uint8_t sdr[512]; size_t sn = build_service_discovery_response(sdr, sizeof sdr, &v720);
 	int pn = msg_wrap(payload, sizeof payload, AA_CTL_SERVICE_DISCOVERY_RESPONSE, sdr, sn);
 	int fn = frame_put(frame, sizeof frame, AA_CH_CONTROL, AA_ENC_ENCRYPTED, payload, pn);
 	uint8_t chan, flags; const uint8_t *fp; size_t fl;
@@ -643,16 +690,15 @@ static int do_ssl_handshake(int fd, aa_tls_t *tls)
 }
 
 // fork the decoder sink: spike-vdec --fb-stream reading H.264 on its stdin, drawing the frame's middle
-// PJ_RGN_W x PJ_RGN_H window at the picture rectangle: --region X W for a picture of the panel's full height (the Dash:
+// rg.w x rg.h window at the picture rectangle: --region X W for a picture of the panel's full height (the Dash:
 // its decoder takes only that form), else --region X Y W H (the F133's)
-#define STR_(x) #x
-#define STR(x) STR_(x)
 static pid_t sink_pid = -1;
 #ifndef F_SETPIPE_SZ
 #define F_SETPIPE_SZ 1031   /* Linux's, without _GNU_SOURCE */
 #endif
 static int spawn_sink(void)
 {
+	rg = rgn_read(PJ_REGION);   /* this session's place: the grid widget's while it shows, else the split's */
 	int p[2]; if (pipe(p)) return -1;
 	if (fcntl(p[1], F_SETPIPE_SZ, 512 << 10) < 0)   /* a frame's write never waits on the decoder (its ACK, and so the phone,
 	                                                * would): room for a key frame and a few more, not seconds of them */
@@ -661,11 +707,13 @@ static int spawn_sink(void)
 	sink_pid = c;
 	if (c == 0) {
 		dup2(p[0], 0); close(p[0]); close(p[1]);
+		char a[4][12];
+		snprintf(a[0], sizeof a[0], "%d", rg.x), snprintf(a[1], sizeof a[1], "%d", rg.y);
+		snprintf(a[2], sizeof a[2], "%d", rg.w), snprintf(a[3], sizeof a[3], "%d", rg.h);
 #if PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H
-		execlp("spike-vdec", "spike-vdec", "--fb-stream", "--region", STR(PJ_RGN_X), STR(PJ_RGN_W), (char *)NULL);
+		execlp("spike-vdec", "spike-vdec", "--fb-stream", "--region", a[0], a[2], (char *)NULL);
 #else
-		execlp("spike-vdec", "spike-vdec", "--fb-stream", "--region", STR(PJ_RGN_X), STR(PJ_RGN_Y), STR(PJ_RGN_W), STR(PJ_RGN_H),
-		       (char *)NULL);
+		execlp("spike-vdec", "spike-vdec", "--fb-stream", "--region", a[0], a[1], a[2], a[3], (char *)NULL);
 #endif
 		_exit(127);
 	}
@@ -757,10 +805,10 @@ static void mt_canvas(int k, int *x, int *y)
 static void mt_ui(int k, int *x, int *y)
 {
 	int px, py;
-	mt_canvas(k, &px, &py), px -= PJ_RGN_X, py -= PJ_RGN_Y;
-	px = px < 0 ? 0 : px >= PJ_RGN_W ? PJ_RGN_W - 1 : px;
-	py = py < 0 ? 0 : py >= PJ_RGN_H ? PJ_RGN_H - 1 : py;
-	*x = px * vid.uw / PJ_RGN_W, *y = py * vid.uh / PJ_RGN_H;
+	mt_canvas(k, &px, &py), px -= rg.x, py -= rg.y;
+	px = px < 0 ? 0 : px >= rg.w ? rg.w - 1 : px;
+	py = py < 0 ? 0 : py >= rg.h ? rg.h - 1 : py;
+	*x = px * vid.uw / rg.w, *y = py * vid.uh / rg.h;
 }
 static size_t build_mt(uint8_t *buf, size_t cap, uint64_t ts, const int *idx, int n, int action_index, int action)
 {
@@ -831,7 +879,7 @@ static void mt_frame(int fd, aa_tls_t *tls, uint64_t ts)
 			int x, y;
 			mt_canvas(first, &x, &y);
 			mt_gesture = tls && input_open && phone_off_ok && (mt_force_visible || access(PJ_VISIBLE, F_OK) == 0) &&
-				     x >= PJ_RGN_X && x < PJ_RGN_X + PJ_RGN_W && y >= PJ_RGN_Y && y < PJ_RGN_Y + PJ_RGN_H ? 1 : -1;
+				     x >= rg.x && x < rg.x + rg.w && y >= rg.y && y < rg.y + rg.h ? 1 : -1;
 		}   /* (and not before the phone's clock is known) */
 	}
 	if (mt_gesture == 1) {
@@ -960,7 +1008,7 @@ static void aa_session(int fd, aa_tls_t *tls, int sink, int *touchp)
 				unlink(PJ_AA_FOCUS);
 				uint8_t vf[8]; pb_out o = { vf, 0, sizeof vf, 0 }; pb_u(&o, AA_VFI_FOCUS_MODE, AA_FOCUS_FOCUSED); pb_u(&o, AA_VFI_UNREQUESTED, 1);
 				if (!send_msg(fd, tls, AA_CH_VIDEO, AA_MSG_SPECIFIC, AA_AV_VIDEO_FOCUS_INDICATION, vf, o.n)) {   /* (not for a phone gone) */
-					close(open("/run/dash-project", O_CREAT | O_WRONLY | O_CLOEXEC, 0644));
+					marker_up();
 					fprintf(stderr, "aa: video focus taken back (the dash's AA button)\n");
 				}
 			}
@@ -1048,7 +1096,7 @@ static void aa_session(int fd, aa_tls_t *tls, int sink, int *touchp)
 			uint8_t vf[8]; pb_out o = { vf, 0, sizeof vf, 0 }; pb_u(&o, AA_VFI_FOCUS_MODE, off ? AA_FOCUS_UNFOCUSED : AA_FOCUS_FOCUSED); pb_u(&o, AA_VFI_UNREQUESTED, 0);
 			send_msg(fd, tls, AA_CH_VIDEO, AA_MSG_SPECIFIC, AA_AV_VIDEO_FOCUS_INDICATION, vf, o.n);
 			if (off) unlink("/run/dash-project");
-			else close(open("/run/dash-project", O_CREAT | O_WRONLY | O_CLOEXEC, 0644));
+			else marker_up();
 			if (nlog <= 300) fprintf(stderr, off ? "aa: video focus released (AA's Exit): the dash back\n" : "aa: video focus granted\n");
 		} else if (chan == AA_CH_AV_INPUT && id == AA_AV_INPUT_OPEN_REQUEST) {
 			uint8_t r[16]; pb_out o = { r, 0, sizeof r, 0 }; pb_u(&o, AA_AVINRESP_SESSION, av_sess[AA_CH_AV_INPUT]); pb_u(&o, AA_AVINRESP_VALUE, 0);
@@ -1128,8 +1176,29 @@ static int mt_selftest(void)
 	mt_portrait = 1, mt_max_x = PJ_PANEL_H - 1, mt_max_y = PJ_PANEL_W - 1;
 	mt[0].x = PJ_PANEL_H - 1 - (PJ_RGN_Y + 10), mt[0].y = PJ_RGN_X + 20;
 	int ux, uy; vid = AA_VIDEO_720; mt_ui(0, &ux, &uy);
-	if (ux != 20 * vid.uw / PJ_RGN_W || uy != 10 * vid.uh / PJ_RGN_H) die("touch selftest: portrait touch at %d,%d, want 20,10", ux, uy);
+	if (ux != 20 * vid.uw / rg.w || uy != 10 * vid.uh / rg.h) die("touch selftest: portrait touch at %d,%d, want 20,10", ux, uy);
 	mt_portrait = 0, mt_max_x = PJ_PANEL_W - 1, mt_max_y = PJ_PANEL_H - 1;
+	/* a grid widget's region (PJ_REGION): read, checked, and touches mapped into it; the build's back after */
+	{
+		char path[] = "/tmp/aa-rgn-XXXXXX";
+		int fd = mkstemp(path);
+		rgn_t want = {PJ_RGN_X + 8, PJ_RGN_Y, PJ_RGN_W - 200, PJ_RGN_H};
+		if (!(PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H)) want.y += 4, want.h -= 100;
+		if (fd < 0 || dprintf(fd, "%d %d %d %d\n", want.x, want.y, want.w, want.h) <= 0) die("touch selftest: no region file");
+		close(fd);
+		rg = rgn_read(path);
+		if (memcmp(&rg, &want, sizeof rg)) die("touch selftest: the region file not taken");
+		vid = AA_VIDEO_720;
+		if (vid.uw != want.w || vid.uh != want.h) die("touch selftest: the UI area is not the region's");
+		mt[0].x = want.x + 40, mt[0].y = want.y + 30; mt_ui(0, &ux, &uy);
+		if (ux != 40 || uy != 30) die("touch selftest: a touch in the region at %d,%d, want 40,30", ux, uy);
+		FILE *f = fopen(path, "w"); fprintf(f, "2 2 1281 720\n"); fclose(f);   /* odd, too wide: the split's */
+		rg = rgn_read(path); unlink(path);
+		if (rg.x != PJ_RGN_X || rg.w != PJ_RGN_W) die("touch selftest: a bad region taken");
+		aa_video_t lo = video_480((rgn_t){0, 0, 400, 480});   /* taller than 800 x 480: 480 high, narrower */
+		if (lo.uh != 480 || lo.uw != 400 || lo.uw % 4) die("touch selftest: a tall 480p UI area %dx%d", lo.uw, lo.uh);
+		if (rgn_ok((rgn_t){0, 0, 640, 360}) == (PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H)) die("touch selftest: a part-height region");
+	}
 	#undef F
 	uint8_t b[400]; int idx[2] = { 0, 1 }; mt[0].x = 120; mt[1].x = 1279; mt[0].y = 0; mt[1].y = 479;   /* picture corners */
 	size_t n = build_mt(b, sizeof b, 9, idx, 2, 1, AA_TOUCH_POINTER_DOWN);
@@ -1221,7 +1290,8 @@ static int aa_conn(int fd, SSL_CTX *ctx, int *touchp)
 		if (poll(&pp, 1, AA_SILENT_US / 1000) != 1 || recv(fd, &c, 1, MSG_PEEK | MSG_DONTWAIT) <= 0) { fprintf(stderr, "aa: the phone left before its session\n"); goto done; }
 		int sink = spawn_sink();
 		if (sink < 0) { fprintf(stderr, "aa: no video decoder (%s): no session\n", strerror(errno)); goto done; }
-		close(open("/run/dash-project", O_CREAT | O_WRONLY, 0644));   // the dash UI yields the video region
+		marker_up();   // the dash UI yields the video region
+		}
 		close(open(PJ_AA_SESSION, O_CREAT | O_WRONLY | O_CLOEXEC, 0644));
 		unlink(PJ_AA_FOCUS);   // one left from before
 		aa_session(fd, &t, sink, touchp);
@@ -2000,8 +2070,8 @@ int main(int argc, char **argv)
 		input_open = 1; mt_force_visible = 1; phone_off_ok = 1;
 		vid = video_wanted();   /* the coordinates a session would send now */
 		printf("touch-test: touchscreen 0..%d x 0..%d (%s), picture x %d..%d y %d..%d of the %dx%d canvas, sent as 0..%d x 0..%d; "
-		       "touch now (%d s)\n", mt_max_x, mt_max_y, mt_portrait ? "portrait, turned 270" : "landscape", PJ_RGN_X, PJ_RGN_X + PJ_RGN_W - 1,
-		       PJ_RGN_Y, PJ_RGN_Y + PJ_RGN_H - 1, PJ_PANEL_W, PJ_PANEL_H, vid.uw - 1, vid.uh - 1, secs); fflush(stdout);
+		       "touch now (%d s)\n", mt_max_x, mt_max_y, mt_portrait ? "portrait, turned 270" : "landscape", rg.x, rg.x + rg.w - 1,
+		       rg.y, rg.y + rg.h - 1, PJ_PANEL_W, PJ_PANEL_H, vid.uw - 1, vid.uh - 1, secs); fflush(stdout);
 		for (int64_t end = now_us() + (int64_t)secs * 1000000; now_us() < end; ) {
 			struct pollfd pf = { tf, POLLIN, 0 };
 			if (poll(&pf, 1, 200) > 0) touch_read(tf, -2, (aa_tls_t *)&mt_nlog);

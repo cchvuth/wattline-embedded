@@ -45,7 +45,25 @@ grid goes.
 | Tyres | 1x1, 2x2 | the lowest; all four on the car's outline |
 | Warnings | 2x1, 4x2 | what needs attention: doors, trunk, frunk, lights, blind spots |
 | Clock | 1x1, 2x1 | the time; + the date |
-| Projection | 1x1, 2x1, 2x2 | the Android Auto button (and the second projection button where one is installed), with its state |
+| Projection | 1x1, 2x1, 2x2; 4x3, 6x3, 6x4 (the Dash: 6x4, 8x4, 10x4) | the Android Auto button (and the second projection button where one is installed), with its state; at 3 rows and more the phone's picture itself, inside the widget (below) |
+
+## Android Auto inside its widget
+
+At 3 rows and more (the Dash: 4, its decoder draws only the panel's full height) the projection widget is where the
+phone's picture goes, not a button:
+
+- **Ready by itself:** as the widget comes into view, Android Auto is started as its button would (the 2-minute pairing
+  window included), unless WiFi is live or joining (Android Auto's AP takes the radio) or there is no certificate; again
+  each time it comes back into view. It reads Starting, Ready for your phone, Connected (AA's own Exit: a tap brings the
+  map back), or off (a tap starts it); STOP takes Android Auto down.
+- **Its place:** while the widget is in view the dash writes its picture's rectangle to `/run/dash-pj-region`
+  (`X Y W H`: the card's middle, W and H in 4s, at most 1280x720, Y even). The AA receiver reads it as a session's decoder
+  starts: the phone lays its UI out at that size (the density lower for a smaller widget), the decoder draws there, and
+  touches map into it. The receiver writes the region it took into `/run/dash-project`; empty, the split's as before.
+- **While the picture shows:** the grid stays (no split, WiFi or not), its page held (no swipes, no edit mode), the
+  card bare for the decoder; `/run/dash-pj-visible` drops while a dialog is open. The edge glows the picture reaches
+  into are the decoder's over its edges (`/run/dash-pj-glow`, `-glow-r`), the dash's own cut at its edge; the brake glow
+  hides, as in the split. A session that started with no widget in view uses the split.
 
 ## Data
 

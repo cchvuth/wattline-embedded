@@ -38,18 +38,19 @@ static uint8_t *buf, *part, *rgba;
  * frame's own redraw: 1 if any of it was painted over. */
 #define PJ_MARK 0xFF00FFu
 static bool keep_pj;
+static int pjr[4] = {PJ_RGN_X, PJ_RGN_Y, PJ_RGN_W, PJ_RGN_H}; /* the picture's place: the split's, or a grid widget's */
 static void pj_paint(void)
 {
-	for (int y = PJ_RGN_Y; y < PJ_RGN_Y + PJ_RGN_H; y++)
-		for (int x = PJ_RGN_X; x < PJ_RGN_X + PJ_RGN_W; x++) memcpy(buf + ((size_t)y * W + x) * 4, &(uint32_t){PJ_MARK}, 4);
+	for (int y = pjr[1]; y < pjr[1] + pjr[3]; y++)
+		for (int x = pjr[0]; x < pjr[0] + pjr[2]; x++) memcpy(buf + ((size_t)y * W + x) * 4, &(uint32_t){PJ_MARK}, 4);
 }
-static bool in_pj(int x, int y) { return x >= PJ_RGN_X && x < PJ_RGN_X + PJ_RGN_W && y >= PJ_RGN_Y && y < PJ_RGN_Y + PJ_RGN_H; }
+static bool in_pj(int x, int y) { return x >= pjr[0] && x < pjr[0] + pjr[2] && y >= pjr[1] && y < pjr[1] + pjr[3]; }
 static int pj_check(const char *name)
 {
 	size_t n = 0;
 	int x0 = W, y0 = H, x1 = -1, y1 = -1;
-	for (int y = PJ_RGN_Y; y < PJ_RGN_Y + PJ_RGN_H; y++)
-		for (int x = PJ_RGN_X; x < PJ_RGN_X + PJ_RGN_W; x++) {
+	for (int y = pjr[1]; y < pjr[1] + pjr[3]; y++)
+		for (int x = pjr[0]; x < pjr[0] + pjr[2]; x++) {
 			uint32_t v;
 			memcpy(&v, buf + ((size_t)y * W + x) * 4, 4);
 			if ((v & 0xFFFFFF) == PJ_MARK) continue;
@@ -146,10 +147,11 @@ static void swipe(int x0, int y0, int x1, int y1) /* from x0, y0 to x1, y1 in ei
 static int wholes; /* frames asked whole (dash_ui_whole_frame, as a port with the G2D sets it) */
 static __attribute__((unused)) void count_whole(void) { wholes++; }
 static dash_settings_t saved; /* the settings as the UI last handed them over to be saved */
-static int saves, presses;
+static int saves, presses, aa_starts;
 static void on_save(int what, const dash_settings_t *st, void *ctx)
 {
 	if (what == DASH_SETTINGS_SAVE) saved = *st, saves++;
+	if (what == DASH_AA_START) aa_starts++;
 }
 static int pressed; /* the action last pressed */
 static __attribute__((unused)) void on_press(int action, void *ctx) { presses++, pressed = action; }
@@ -811,6 +813,54 @@ int main(int argc, char **argv)
 			bad |= expect(sp && bat && saves >= 1 && !strncmp(saved.grid, "power:2x2;battery:2x2;speed:2x2;", 32),
 				      "the grid's drag and drop: the speedometer in the battery's place");
 			tap_label(lv_layer_top(), "Done");
+		}
+		{ /* Android Auto inside its widget: offered (its region written) and started by itself as it comes into view,
+		   * ready; then a session in it: no split, the grid stays, nothing of LVGL's over the picture (a blind spot's
+		   * glow included); AA's own Exit: the widget back */
+			char crt[600], up[600], rgn[600], mk[600];
+			snprintf(crt, sizeof crt, "%s/.aa.crt", out), snprintf(up, sizeof up, "%s/.dash-aa", out);
+			snprintf(rgn, sizeof rgn, "%s/.dash-pj-region", out), snprintf(mk, sizeof mk, "%s/.dash-project", out);
+			fclose(fopen(crt, "w")), remove(up), remove(mk), remove(rgn);
+			const char *was_crt = dash_ui_aa_cert, *was_up = dash_ui_aa_up, *was_mk = dash_ui_pj_marker;
+			dash_ui_aa_cert = crt, dash_ui_aa_up = up, dash_ui_pj_marker = mk, dash_ui_pj_region = rgn;
+#if PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H
+			snprintf(st.grid, sizeof st.grid, "speed:2x2;proj:8x4;battery:2x2");
+#else
+			snprintf(st.grid, sizeof st.grid, "speed:2x2;proj:6x4;battery:2x2");
+#endif
+			dash_ui_settings(&st);
+			s.wifi_live = false, s.wifi = WIFI_AWAY;
+			aa_starts = 0;
+			bad |= shot(d, out, "grid-aa-starting", &s, -1);
+			int r[4] = {0};
+			FILE *f = fopen(rgn, "r");
+			bool got = f && fscanf(f, "%d %d %d %d", &r[0], &r[1], &r[2], &r[3]) == 4;
+			if (f) fclose(f);
+			bad |= expect(aa_starts == 1, "the picture widget in view: Android Auto started by itself, once");
+			bad |= expect(got && r[2] % 4 == 0 && r[3] % 4 == 0 && r[1] % 2 == 0 && r[2] <= 1280 && r[3] <= 720 && r[2] >= 640 &&
+				      (!(PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H) || (r[1] == 0 && r[3] == PJ_PANEL_H)),
+				      "the picture widget's region offered (in 4s, on the canvas)");
+			fclose(fopen(up, "w"));
+			bad |= shot(d, out, "grid-aa-ready", &s, -1);
+			bad |= expect(find_shown_label(dash_ui_grid(), "Ready for your phone") != NULL, "the picture widget: ready");
+			bad |= shot(d, out, "grid-aa-ready-again", &s, -1);
+			bad |= expect(aa_starts == 1, "the picture widget: no second start");
+			f = fopen(mk, "w"), fprintf(f, "%d %d %d %d\n", r[0], r[1], r[2], r[3]), fclose(f);
+			s.blind_l = s.blind_r = true;
+			bad |= shot(d, out, "grid-aa-live-first", &s, -1); /* (the grid built again: the decoder draws after it) */
+			memcpy(pjr, r, sizeof pjr), keep_pj = true;
+			bad |= shot(d, out, "grid-aa-live", &s, -1);
+			s.blind_l = false;
+			bad |= shot(d, out, "grid-aa-live-blink", &s, -1);
+			keep_pj = false, pjr[0] = PJ_RGN_X, pjr[1] = PJ_RGN_Y, pjr[2] = PJ_RGN_W, pjr[3] = PJ_RGN_H;
+			bad |= expect(!lv_obj_is_hidden(dash_ui_grid()) && !find_shown_label(dash_ui_grid(), "Ready for your phone"),
+				      "a session in the widget: the grid stays, the widget bare");
+			s.blind_r = false;
+			remove(mk);
+			bad |= shot(d, out, "grid-aa-exit", &s, -1);
+			bad |= expect(find_shown_label(dash_ui_grid(), "Ready for your phone") != NULL, "AA's Exit: the widget back");
+			remove(up), remove(crt), remove(rgn);
+			dash_ui_aa_cert = was_crt, dash_ui_aa_up = was_up, dash_ui_pj_marker = was_mk;
 		}
 		dash_ui_set_settings_cb(NULL, NULL);
 		lv_indev_delete(gf);

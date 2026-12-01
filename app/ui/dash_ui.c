@@ -475,15 +475,18 @@ static lv_obj_t *pdial, *pdial_kw, *pdial_unit, *pdial_range;
 static lv_image_dsc_t glow_dsc[2];
 /* The split's left glow over the picture, the decoder's to draw (ui/project_region.h PJ_GLOW): its colour, 0 none.
  * Written only as it changes (the flasher: a few times a second). */
-static void pj_glow(uint32_t c)
+static void pj_glow(int right, uint32_t c)   /* (right: the grid widget's picture's right edge, PJ_GLOW_R) */
 {
-	static uint32_t said;
-	if (c == said) return;
-	if (!c) { unlink(PJ_GLOW), said = 0; return; }
-	FILE *f = fopen(PJ_GLOW ".new", "w");
+	static uint32_t said[2];
+	const char *path = right ? PJ_GLOW_R : PJ_GLOW;
+	char tmp[48];
+	if (c == said[right]) return;
+	if (!c) { unlink(path), said[right] = 0; return; }
+	snprintf(tmp, sizeof tmp, "%s.new", path);
+	FILE *f = fopen(tmp, "w");
 	if (!f) return;   /* (said as it was: tried again at the next frame) */
 	bool ok = fprintf(f, "%06X %d\n", (unsigned)(c & 0xFFFFFF), (int)ri(px(70))) > 0;
-	if (fclose(f) == 0 && ok && rename(PJ_GLOW ".new", PJ_GLOW) == 0) said = c;
+	if (fclose(f) == 0 && ok && rename(tmp, path) == 0) said[right] = c;
 }
 static void glow_make(lv_image_dsc_t *d, bool right)
 {
@@ -1286,6 +1289,7 @@ static void fps_show(void);
 void dash_ui_init(lv_obj_t *scr)
 {
 	unlink(PJ_VISIBLE); /* a restarted UI starts on the dash, so no touches go to a phone until it shows the picture */
+	unlink(dash_ui_pj_region);  /* nor a grid widget's region of the UI before */
 	unlink(PJ_GLOW);    /* (and no glow of the UI before this one stays on the picture) */
 	lv_display_t *disp = lv_obj_get_display(scr);
 	G.W = lv_display_get_horizontal_resolution(disp);
@@ -1693,6 +1697,7 @@ static const char *bt_word(dash_bt_t b, uint32_t *c, const lv_image_dsc_t **i)
 static dash_settings_t ST; /* the settings as shown (defined with the settings screen below) */
 static bool projecting;    /* an Android Auto session is up (/run/dash-project, raised by aa serve) */
 const char *dash_ui_pj_marker = "/run/dash-project"; /* the shots harness points these at files of its own */
+const char *dash_ui_pj_region = PJ_REGION;
 const char *dash_ui_aa_cert = "/etc/wattline/aa.crt", *dash_ui_aa_up = "/run/dash-aa", *dash_ui_pj_fps = PJ_FPS;
 static const char *aa_start_lock = "/run/dash-aa.starting";   /* dash-aa start holds it until it ends, up or not */
 static bool aa_pending;    /* tapped start, waiting for /run/dash-aa to appear: shown on at once */
@@ -5608,6 +5613,9 @@ void dash_ui_set(const dash_state_t *s)
 	/* The AA/projection layer raises /run/dash-project when a phone's video is ready and drops it to leave. Toggle
 	 * only between the dash and the strip, so it never yanks the user out of settings/pairing. */
 	bool want_pj = projecting = access(dash_ui_pj_marker, F_OK) == 0;
+	static bool pj_was;
+	if (projecting != pj_was) pj_was = projecting, grid_pj_marker(projecting); /* its region: the grid widget's? */
+	if (gpj) want_pj = false; /* the phone's picture in the grid's widget: no split */
 	if (!want_pj || view != DASH_VIEW_PROJECT) pj_leaving = 0;
 	if (pj_leaving && lv_tick_elaps(pj_leaving) > 1500) { /* the session has not gone: the dash anyway, as without */
 		pj_leaving = 0, pj_left = true;
@@ -5627,10 +5635,12 @@ void dash_ui_set(const dash_state_t *s)
 	show(glow_r, gr);
 	icon_color(glow_l, s->blind_l ? ALERT : REGEN);
 	icon_color(glow_r, s->blind_r ? ALERT : REGEN);
-	pj_glow(G.phone && view == DASH_VIEW_PROJECT && gl ? (s->blind_l ? ALERT : REGEN) : 0);
+	int gside = grid_pj_glows(); /* the grid widget's picture: the decoder's glows over the edges it reaches */
+	pj_glow(0, ((G.phone && view == DASH_VIEW_PROJECT) || (gside & 1)) && gl ? (s->blind_l ? ALERT : REGEN) : 0);
+	pj_glow(1, (gside & 2) && gr ? (s->blind_r ? ALERT : REGEN) : 0);
 	/* The Bluetooth grid in the dash's place (docs/GRID.md): its widgets, the glows and the snackbar over them */
 	if (grid_on(s)) {
-		show(glow_b, s->live && s->braking);
+		show(glow_b, s->live && s->braking && !gpj); /* (not over the phone's picture, as in the split) */
 		grid_set(s);
 		set_snack(s);
 		approval_track(s->bt);

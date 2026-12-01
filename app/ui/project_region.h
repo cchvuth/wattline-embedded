@@ -36,6 +36,11 @@
 // phone only while it exists. The touchscreen reports panel pixels of the landscape canvas (the F133's, of its portrait
 // panel: the receiver turns them as the dash's display is turned, 270 degrees).
 #define PJ_VISIBLE "/run/dash-pj-visible"
+// The Bluetooth grid's Android Auto widget, while it shows on the page in view: where its picture goes ("X Y W H" on the
+// landscape canvas; W and H in 4s, Y even; on the Dash the panel's full height). The AA receiver reads it as a session's
+// decoder starts and writes the region it took into /run/dash-project (empty: the split's), so the dash knows where the
+// picture is. No file: the split.
+#define PJ_REGION "/run/dash-pj-region"
 // "1" after dark (the car's headlights on: the dash's own night brightness rule), "0" by day: the AA receiver tells the
 // phone (its night-mode sensor), so Maps darkens with the car.
 #define PJ_NIGHT "/run/dash-night"
@@ -52,6 +57,7 @@
  * "RRGGBB W\n": its colour, and the pixels it fades over (75 % at the edge to nothing, as the dash's own glows); no
  * file: none. */
 #define PJ_GLOW "/run/dash-pj-glow"
+#define PJ_GLOW_R "/run/dash-pj-glow-r"   /* the same over the picture's right edge (the grid's widget) */
 /* spike-vdec: the phone's pictures shown in the last second, rewritten each second (the split's WiFi box shows it) */
 #define PJ_FPS "/run/dash-pj-fps"
 /* One phone at a time: a phone's projection session holds a write lock on this file (fcntl: F_GETLK names its pid) from

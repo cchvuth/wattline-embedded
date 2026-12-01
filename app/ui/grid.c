@@ -8,7 +8,7 @@ typedef struct { uint8_t w, h; } gsz_t;
 static const struct {
 	const char *key, *name;
 	uint8_t n;
-	gsz_t sz[4];
+	gsz_t sz[6];
 } gw_type[GW_TYPES] = {
 	[GW_STAT] = {"stat", "Figure", 4, {{1, 1}, {2, 1}, {2, 2}, {4, 2}}},
 	[GW_ACT] = {"act", "Button", 3, {{1, 1}, {2, 1}, {2, 2}}},
@@ -22,7 +22,13 @@ static const struct {
 	[GW_TYRES] = {"tyres", "Tyres", 2, {{1, 1}, {2, 2}}},
 	[GW_WARN] = {"warn", "Warnings", 2, {{2, 1}, {4, 2}}},
 	[GW_CLOCK] = {"clock", "Clock", 2, {{1, 1}, {2, 1}}},
-	[GW_PROJ] = {"proj", "Android Auto", 3, {{1, 1}, {2, 1}, {2, 2}}},
+	/* the button (1x1, 2x1, 2x2), or the phone's picture inside the widget (3 rows and more: the Dash's decoder draws only
+	 * the panel's full height, so 4 there); a size wider than 1280 shows the picture its middle 1280 wide */
+#if PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H
+	[GW_PROJ] = {"proj", "Android Auto", 6, {{1, 1}, {2, 1}, {2, 2}, {6, 4}, {8, 4}, {10, 4}}},
+#else
+	[GW_PROJ] = {"proj", "Android Auto", 6, {{1, 1}, {2, 1}, {2, 2}, {4, 3}, {6, 3}, {6, 4}}},
+#endif
 	[GW_LINKS] = {"links", "Connections", 2, {{1, 1}, {2, 1}}},
 };
 
@@ -60,6 +66,24 @@ static struct {
 	int cols;
 } GG;
 
+/* Android Auto inside the grid (its widget at 3 rows and more): the region it offers (PJ_REGION, as written), the session
+ * shown in it (the region the AA receiver took, from its marker), the widget that is, and PJ_VISIBLE as the grid made it */
+static char gpic_said[48];
+static bool gpj, gpj_vis;
+static int gpj_r[4], gpj_i = -1;
+static int gpic_auto = -1;  /* the widget an automatic start was made for: once each time it comes into view */
+static bool gw_pic(int i) { return gw[i].type == GW_PROJ && gv[i].page >= 0 && gv[i].h >= 3; }
+/* its picture on the canvas: the card's middle, W and H in 4s (at most 1280 x 720), Y even; the Dash's full height */
+static void pic_rect(int i, int r[4])
+{
+	float W = gv[i].w * GG.cw + (gv[i].w - 1) * GG.gap, H = gv[i].h * GG.ch + (gv[i].h - 1) * GG.gap;
+	float X = GG.x0 + gv[i].col * (GG.cw + GG.gap), Y = GG.y0 + gv[i].row * (GG.ch + GG.gap);
+	int w = (int)fminf(W, 1280) & ~3, h = (int)fminf(H, 720) & ~3;
+	r[0] = (int)ri(X + (W - w) / 2), r[1] = (int)ri(Y + (H - h) / 2) & ~1, r[2] = w, r[3] = h;
+#if PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H
+	r[1] = 0, r[3] = PJ_PANEL_H;
+#endif
+}
 static bool press_moved(void)
 {
 	lv_point_t p;
@@ -284,6 +308,7 @@ static void gw_tap(lv_event_t *e);
 static void gw_long(lv_event_t *e);
 static void gw_opt_tap(lv_event_t *e);
 static void gw_x_tap(lv_event_t *e);
+static void gw_stop_tap(lv_event_t *e);
 static void gw_drag(lv_event_t *e);
 static lv_obj_t *garc(lv_obj_t *card, float side, float lo, float hi, uint32_t c)
 {
@@ -552,6 +577,24 @@ static void gw_build(int i)
 		}
 		break;
 	case GW_PROJ: {
+		if (z.h >= 3) { /* the picture's widget */
+			if (gpj && i == gpj_i) { /* the phone's picture on it, the decoder's to draw: nothing of LVGL's there */
+				fill(c, BLACK);
+				lv_obj_set_style_radius(c, 0, 0);
+				lv_obj_set_clickable(c, false);
+				break;
+			}
+			gv[i].t[0] = icon(c, &ic_aa, WHITE);
+			lv_image_set_scale(gv[i].t[0], (uint32_t)(256 * GG.ch * 0.62f / ic_aa.header.h));
+			align(gv[i].t[0], LV_ALIGN_CENTER, 0, -ri(GG.ch * 0.42f));
+			gv[i].t[2] = glabel(c, MEDIUM, 0.22f, WHITE);
+			gv[i].t[3] = glabel(c, REGULAR, 0.15f, W54);
+			gv[i].t[4] = glabel(c, MEDIUM, 0.15f, W70);
+			lv_label_set_text(gv[i].t[4], "STOP");
+			tappable(gv[i].t[4], gw_stop_tap, i, GG.ch * 0.2f);
+			align(gv[i].t[4], LV_ALIGN_BOTTOM_RIGHT, -ri(p), -ri(p));
+			break;
+		}
 		bool x = x_btn != NULL;
 		/* the icons scaled to the card (the asset is the dash's small button's) */
 		int32_t sc = (int32_t)(256 * GG.ch * (z.h > 1 ? 0.6f : 0.42f) / ic_aa.header.h);
@@ -939,6 +982,25 @@ static void gw_set(int i, const dash_state_t *s)
 	case GW_PROJ: {
 		bool cert, aa, x;
 		aa_look(&cert, &aa, &x);
+		if (gv[i].h >= 3) {
+			if (!gv[i].t[0]) return; /* the phone's picture: nothing drawn over it */
+			bool up = access(dash_ui_aa_up, F_OK) == 0 && !x, session = access(PJ_AA_SESSION, F_OK) == 0;
+			const char *w, *h = "";
+			if (!cert && !x_btn) w = "No certificate", h = "Android Auto needs the head unit's certificate";
+			else if (x) w = "Projection on";
+			else if (aa_stopping) w = "Stopping";
+			else if (session) w = "Connected", h = "Tap to show Android Auto";
+			else if (aa_pending) w = "Starting";
+			else if (up) w = "Ready for your phone", h = "Open Android Auto on a paired phone";
+			else w = "Android Auto off", h = cert ? "Tap to start" : "";
+			icon_color(gv[i].t[0], !cert ? W38 : aa ? AA_BLUE : WHITE);
+			set_text(gv[i].t[2], "%s", w);
+			set_text(gv[i].t[3], "%s", h);
+			align(gv[i].t[2], LV_ALIGN_CENTER, 0, ri(GG.ch * 0.22f));
+			align(gv[i].t[3], LV_ALIGN_CENTER, 0, ri(GG.ch * 0.52f));
+			show(gv[i].t[4], up && !aa_stopping);
+			break;
+		}
 		icon_color(gv[i].t[0], !cert ? W38 : aa ? AA_BLUE : WHITE); /* (no certificate: dim, and its tap does nothing) */
 		if (gv[i].t[1]) icon_color(gv[i].t[1], x ? AA_BLUE : WHITE);
 		if (gv[i].t[2]) set_text(gv[i].t[2], "%s", !cert && !x_btn ? "NO CERTIFICATE" : x_btn ? "PROJECTION" : "ANDROID AUTO");
@@ -983,20 +1045,29 @@ static void grid_show_page(int p)
 	for (int k = 0; k < GRID_PAGES; k++) {
 		if (grid_page[k]) show(grid_page[k], k == grid_at);
 		if (grid_dots[k]) {
-			show(grid_dots[k], grid_pages > 1 && k < grid_pages);
+			show(grid_dots[k], grid_pages > 1 && k < grid_pages && !gpj); /* (the Dash's picture covers the foot) */
 			fill(grid_dots[k], k == grid_at ? WHITE : W38);
 		}
 	}
 }
+/* what the grid is built from: a change rebuilds it */
+static void grid_key(char *k, size_t n) { snprintf(k, n, "%d|%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, gpj, ST.grid); }
 static void grid_rebuild(void)
 {
 	char key[sizeof grid_built];
-	snprintf(key, sizeof key, "%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, ST.grid);
+	grid_key(key, sizeof key);
 	if (!strcmp(key, grid_built)) return;
 	snprintf(grid_built, sizeof grid_built, "%s", key);
 	if (ST.grid[0]) grid_parse(ST.grid);
 	if (!ST.grid[0] || !gw_n) grid_default();
 	grid_pack();
+	gpj_i = -1;
+	for (int i = 0; gpj && i < gw_n && gpj_i < 0; i++) { /* the widget the session's picture is on: its page shown */
+		int r[4];
+		if (!gw_pic(i)) continue;
+		pic_rect(i, r);
+		if (!memcmp(r, gpj_r, sizeof r)) gpj_i = i, grid_at = gv[i].page;
+	} /* ponytail: none (the layout changed between the offer and the session): the page as it is, the picture over it */
 	for (int k = 0; k < GRID_PAGES; k++) {
 		if (grid_page[k]) lv_obj_delete(grid_page[k]), grid_page[k] = NULL;
 		if (k < grid_pages) {
@@ -1030,6 +1101,7 @@ static void grid_swipe(lv_event_t *e)
 {
 	(void)e;
 	if (grid_edit && drag_i >= 0) return; /* the edit mode: a finger on a card drags it, it turns no page */
+	if (gpj) return;                      /* the phone's picture on this page: kept in view (a swipe over it is the phone's) */
 	lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
 	if (d == LV_DIR_LEFT || d == LV_DIR_RIGHT) grid_swiped_at = lv_tick_get() | 1;
 	if (d == LV_DIR_LEFT && grid_at + 1 < grid_pages) grid_show_page(grid_at + 1);
@@ -1046,6 +1118,15 @@ static char pick_buf[200][64];
 static void grid_toolbar(bool on);
 static void pick_group(int t);
 static void grid_menu(int i);
+/* the picture widget's STOP: Android Auto down (as the split's Exit), until it is started again or the widget comes back */
+static void gw_stop_tap(lv_event_t *e)
+{
+	(void)e;
+	if (FRESH(dash_at, 700) || grid_edit || press_moved()) return;
+	if ((aa_pending && aa_start_running()) || (aa_stopping && lv_tick_elaps(aa_stop_at) < AA_STOP_MS)) return;
+	aa_pending = false, aa_stopping = true, aa_stop_at = lv_tick_get();
+	save(DASH_AA_STOP);
+}
 static void gw_tap(lv_event_t *e)
 {
 	int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -1062,12 +1143,13 @@ static void gw_tap(lv_event_t *e)
 	case GW_PROJ: {
 		bool cert, aa, x;
 		aa_look(&cert, &aa, &x);
-		if (cert) aa_tap(e);
+		/* the picture's widget: a start, or the map back after AA's own Exit; never a stop (its STOP does that) */
+		if (cert && (gv[i].h < 3 || access(PJ_AA_SESSION, F_OK) == 0 || (!aa && !x))) aa_tap(e);
 		break;
 	}
 	case GW_LINKS: dash_ui_show(DASH_VIEW_SETTINGS); break;
 	case GW_TRIP: gw[i].arg[0] = (int16_t)((gw[i].arg[0] + 1) % TRIPS); grid_text(ST.grid, sizeof ST.grid), save(DASH_SETTINGS_SAVE),
-		snprintf(grid_built, sizeof grid_built, "%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, ST.grid); break; /* the next period (kept, not rebuilt) */
+		grid_key(grid_built, sizeof grid_built); break; /* the next period (kept, not rebuilt) */
 	default: break;
 	}
 }
@@ -1161,7 +1243,7 @@ static void gw_x_tap(lv_event_t *e)
 static void gw_long(lv_event_t *e)
 {
 	(void)e;
-	if (grid_edit || press_moved()) return;
+	if (grid_edit || gpj || press_moved()) return; /* (not while the phone's picture shows: its region is fixed for the session) */
 	float v = S.gs[BS_SPEED];
 	if (!isnan(v) && v >= 5) return;
 	grid_edit = true, edit_touch_at = lv_tick_get();
@@ -1358,7 +1440,7 @@ static void grid_init(lv_obj_t *scr)
 static bool grid_on(const dash_state_t *s)
 {
 	if (view != DASH_VIEW_DASH) return false;
-	if (grid_edit) return true;
+	if (grid_edit || gpj) return true; /* (the phone's picture in a widget: the grid stays while it shows) */
 	/* the mode's wish, held 3 s before the screen follows (a WiFi stall, Bluetooth live a moment before WiFi at the
 	 * start: no swap and back); always at once when the setting itself changed */
 	static bool on, init;
@@ -1386,6 +1468,100 @@ static void grid_parts(bool over)
 		}
 	}
 }
+/* The picture widget on the page in view (the first; -1 none), while the grid shows outside its edit mode */
+static int grid_pic(void)
+{
+	if (!grid_shown || grid_edit || view != DASH_VIEW_DASH) return -1;
+	for (int i = 0; i < gw_n; i++)
+		if (gv[i].page == grid_at && gw_pic(i)) return i;
+	return -1;
+}
+/* PJ_REGION: the picture widget's region while it is in view (a session starting then takes it), none otherwise (the
+ * split's); left as it is while a session shows in the grid. Written only as it changes, whole (renamed over). */
+static void grid_region(void)
+{
+	if (gpj) return;
+	char want[48] = "";
+	int i = grid_pic(), r[4];
+	if (i >= 0) pic_rect(i, r), snprintf(want, sizeof want, "%d %d %d %d\n", r[0], r[1], r[2], r[3]);
+	if (!strcmp(want, gpic_said)) return;
+	if (!want[0]) { unlink(dash_ui_pj_region), gpic_said[0] = 0; return; }
+	char tmp[600];
+	snprintf(tmp, sizeof tmp, "%s.new", dash_ui_pj_region);
+	FILE *f = fopen(tmp, "w");
+	if (!f) return; /* (tried again at the next frame) */
+	bool ok = fputs(want, f) >= 0;
+	if (fclose(f) == 0 && ok && rename(tmp, dash_ui_pj_region) == 0) snprintf(gpic_said, sizeof gpic_said, "%s", want);
+}
+/* Android Auto made ready as the picture widget comes into view (each time; a STOP holds until then), as its button
+ * would: not while WiFi is live or joining (Android Auto's AP takes the radio), nor without its certificate */
+static void grid_aa_auto(const dash_state_t *s)
+{
+	int i = grid_pic();
+	if (i == gpic_auto) return;
+	gpic_auto = i;
+	if (i < 0 || s->wifi_live || s->wifi == WIFI_JOINING || s->wifi == WIFI_HELLO) return;
+	bool cert, aa, x;
+	aa_look(&cert, &aa, &x);
+	if (!cert || aa || x || aa_stopping || access(dash_ui_aa_up, F_OK) == 0) return;
+	save(DASH_AA_START);
+	aa_pending = true, aa_pending_x = false, aa_pending_at = lv_tick_get();
+}
+static bool overlay_open(void)
+{
+	return (mm_scrim && !lv_obj_is_hidden(mm_scrim)) || (cf_scrim && !lv_obj_is_hidden(cf_scrim)) ||
+	       (ld_scrim && !lv_obj_is_hidden(ld_scrim));
+}
+/* PJ_VISIBLE while the grid shows the session's picture with nothing over it (a dialog: the decoder holds, the touches
+ * stay LVGL's); only the grid's own raise is dropped here (the split keeps its own) */
+static void grid_pj_visible(void)
+{
+	bool want = gpj && grid_shown && view == DASH_VIEW_DASH && !overlay_open();
+	if (want == gpj_vis) return;
+	gpj_vis = want;
+	if (want) close(open(PJ_VISIBLE, O_CREAT | O_WRONLY | O_CLOEXEC, 0644));
+	else unlink(PJ_VISIBLE);
+}
+static void grid_glows_cut(bool cut);
+/* The AA receiver's marker as it comes or goes: its region (the grid widget's), or empty (the split's) */
+static void grid_pj_marker(bool up)
+{
+	bool was = gpj;
+	gpj = false;
+	if (up) {
+		FILE *f = fopen(dash_ui_pj_marker, "r");
+		if (f) gpj = fscanf(f, "%d %d %d %d", &gpj_r[0], &gpj_r[1], &gpj_r[2], &gpj_r[3]) == 4, fclose(f);
+	}
+	if (gpj == was) return;
+	if (gpj) grid_edit = false, grid_toolbar(false), overlays_close();
+	grid_glows_cut(gpj);
+	grid_built[0] = 0; /* built again: the picture's card bare, or back */
+	lv_obj_invalidate(lv_screen_active());
+	if (!gpj) lv_timer_create(pj_repaint_cb, 600, NULL); /* (as the split's: what a late picture left) */
+}
+/* Which of the dash's edge glows the decoder draws over the session's picture (bit 0 the left, 1 the right): those the
+ * picture reaches into */
+static int grid_pj_glows(void)
+{
+	if (!gpj || !grid_shown) return 0;
+	int end = gpj_r[0] + gpj_r[2];
+	return (gpj_r[0] < (int)glow_dsc[0].header.w) | (end > G.W - glow_dsc[1].header.w) << 1;
+}
+/* ... and the dash's own cut to the picture's edge meanwhile (each image's bright edge kept), whole again after */
+static void grid_glows_cut(bool cut)
+{
+	int l = (int)glow_dsc[0].header.w, r = (int)glow_dsc[1].header.w, end = gpj_r[0] + gpj_r[2];
+	lv_image_set_inner_align(glow_r, LV_IMAGE_ALIGN_TOP_RIGHT);
+	if (!cut) {
+		lv_obj_set_size(glow_l, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+		lv_obj_set_size(glow_r, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+		lv_obj_set_x(glow_r, ri(G.W - r));
+		return;
+	}
+	lv_obj_set_width(glow_l, gpj_r[0] < l ? gpj_r[0] : l);
+	lv_obj_set_x(glow_r, end > G.W - r ? end : ri(G.W - r));
+	lv_obj_set_width(glow_r, end > G.W - r ? ri(G.W) - end : r);
+}
 static void grid_set(const dash_state_t *s)
 {
 	if (!grid_shown) { /* over the dash (left as it is under it: covered, LVGL draws none of it) */
@@ -1399,17 +1575,24 @@ static void grid_set(const dash_state_t *s)
 	grid_rebuild();
 	for (int i = 0; i < gw_n; i++)
 		if (gv[i].card) gw_set(i, s);
+	grid_region();
+	grid_aa_auto(s);
+	grid_pj_visible();
 }
 static void grid_hide(void)
 {
-	if (!grid_shown) return;
-	grid_shown = false, grid_edit = false;
-	if (grid_bar) show(grid_bar, false);
-	overlays_close();
-	dash_at = lv_tick_get();
-	grid_parts(false);
-	show(grid_root, false);
-	first = true; /* the dash set whole again */
+	if (grid_shown) {
+		grid_shown = false, grid_edit = false;
+		if (grid_bar) show(grid_bar, false);
+		overlays_close();
+		dash_at = lv_tick_get();
+		grid_parts(false);
+		show(grid_root, false);
+		first = true; /* the dash set whole again */
+	}
+	gpic_auto = -1;
+	grid_region();
+	grid_pj_visible();
 }
 
 /* ---- what the grid asks the Commander for: the fields of the widgets on the page shown, a trip's while any trip
