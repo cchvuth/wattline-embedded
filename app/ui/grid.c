@@ -2062,10 +2062,11 @@ int dash_ui_bt_fields(uint8_t *out, int cap)
 {
 	if (!grid_shown || !gw_n) return 0;
 	uint8_t has[256 / 8] = {0};
-	GF(66);
+	/* always: the gear; the glows over the grid (indicators, brake, blind spots); the trips, counted whatever shows
+	 * (speed, power; the charge, for since-charge) */
+	GF(66, 63, 64, 65, 106, 107, 61, 28, 29, 35, 36, 37, 111);
 	for (int i = 0; i < gw_n; i++) {
 		const gwid_t *g = &gw[i];
-		if (g->type == GW_TRIP) GF(61, 28, 29, 35, 36, 37, 111);
 		if (gv[i].page != grid_at) continue;
 		bool big = gv[i].w >= 4;
 		switch (g->type) {
