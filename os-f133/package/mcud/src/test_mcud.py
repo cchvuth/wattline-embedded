@@ -2,7 +2,8 @@
 """mcud against a pty that plays the MCU (no device needed): the hold at start, ctl lines and AT# commands, the AA and
 data channels opened by SW/SV and closed by IA, 240-byte paced frames towards the phone, clients that stop reading
 dropped while the others are served, the release on SIGUSR1, that a phone's address never reaches the log, and the
-MCU's Bluetooth: on (AT#CA) with a session on or starting, off (AT#CB) without one, a client's AT#CB always refused.
+MCU's Bluetooth: on (AT#CA) with a session on or starting, off (AT#CB) without one, a client's AT#CB always refused;
+off while a projection's picture is up (dash-pj-session locked), unless a session ended soon after that.
   cc -O2 -Wall -o /tmp/mcud mcud.c && python3 -I test_mcud.py /tmp/mcud
 """
 import os, pty, select, signal, socket, subprocess, sys, tempfile, time
@@ -82,7 +83,8 @@ def main(binary):
     log = open(os.path.join(d, 'log'), 'w+')
     run_d, data_d = os.path.join(d, 'run'), os.path.join(d, 'data')
     os.mkdir(run_d); os.mkdir(data_d)
-    env = dict(os.environ, MCUD_RUN=run_d, MCUD_DATA=data_d, MCUD_AA_GRACE_MS='300', MCUD_AA_KEPT_MS='1500')
+    env = dict(os.environ, MCUD_RUN=run_d, MCUD_DATA=data_d, MCUD_AA_GRACE_MS='300', MCUD_AA_KEPT_MS='1500',
+               MCUD_DROP_MS='800', MCUD_KEEP_MS='3000')
     def mark(name, on):
         if on:
             open(os.path.join(run_d, name), 'w').close()
@@ -102,6 +104,8 @@ def main(binary):
     with open(os.path.join(data_d, 'aa-on'), 'w') as f:
         f.write('extra\n')
     with_mcud(bt_kept, mark)
+    os.unlink(os.path.join(data_d, 'aa-on'))
+    with_mcud(bt_session, run_d)
 
 def run(p, m, sock, log):
     mcu = Mcu(m)
@@ -289,6 +293,55 @@ def bt_kept(p, m, sock, mark):
     assert [x for _, x in mcu.got if x in (CA, CB)] == [CB], 'the restore failed: Bluetooth not off after its window'
     p.terminate(); p.wait(3)
     print('mcud Bluetooth, a session kept on: ok')
+
+def bt_session(p, m, sock, run_d):
+    """A session's picture up (dash-pj-session locked by another process): Bluetooth off after the settle, on as it
+    ends; one that ended soon after the drop: on through the next session, until Android Auto is off."""
+    import fcntl
+    mcu = Mcu(m)
+    ready(mcu, sock)
+    def sent(t):
+        mcu.got.clear(); mcu.pump(t)
+        return [x for _, x in mcu.got if x in (CA, CB)]
+    lockf = os.path.join(run_d, 'dash-pj-session')
+    def session(on):   # True: the lock taken in a child (mcud looks with F_GETLK); a pid: that child's session ended
+        if on is True:
+            r, w = os.pipe()
+            pid = os.fork()
+            if pid == 0:
+                fd = os.open(lockf, os.O_RDWR | os.O_CREAT, 0o644)
+                fcntl.lockf(fd, fcntl.LOCK_EX)
+                os.write(w, b'x')
+                time.sleep(60)
+                os._exit(0)
+            os.read(r, 1)
+            return pid
+        os.kill(on, signal.SIGKILL); os.waitpid(on, 0)
+    mcu.pump(0.3)
+    open(os.path.join(run_d, 'dash-aa'), 'w').close()
+    assert sent(0.8) == [CA], 'Android Auto up: Bluetooth not on'
+    s = session(True)
+    assert sent(0.5) == [], 'Bluetooth off before the session settled'
+    assert sent(1.5) == [CB], 'a session up: Bluetooth not off (calls would come to the screen)'
+    time.sleep(3.2)                      # a session long past the drop
+    session(s)
+    assert sent(0.8) == [CA], 'the session ended: Bluetooth not back on'
+    s = session(True)
+    assert sent(2.0) == [CB], 'the next session: Bluetooth not off'
+    session(s)                           # ... ended at once: the phone may have needed it
+    assert sent(0.8) == [CA], 'the session ended soon after the drop: Bluetooth not on'
+    s = session(True)
+    assert sent(2.0) == [], 'kept on: Bluetooth off again for the next session'
+    session(s)
+    os.unlink(os.path.join(run_d, 'dash-aa'))
+    assert sent(1.5) == [CB], 'Android Auto off: Bluetooth not off'
+    open(os.path.join(run_d, 'dash-aa'), 'w').close()
+    assert sent(0.8) == [CA]
+    s = session(True)
+    assert sent(2.0) == [CB], 'Android Auto on again: the keep not cleared'
+    session(s)
+    p.terminate(); p.wait(3)
+    print('mcud Bluetooth off for a session: ok')
 
 if __name__ == '__main__':
     main(sys.argv[1] if len(sys.argv) > 1 else '/tmp/mcud')

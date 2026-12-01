@@ -1291,7 +1291,6 @@ static int aa_conn(int fd, SSL_CTX *ctx, int *touchp)
 		int sink = spawn_sink();
 		if (sink < 0) { fprintf(stderr, "aa: no video decoder (%s): no session\n", strerror(errno)); goto done; }
 		marker_up();   // the dash UI yields the video region
-		}
 		close(open(PJ_AA_SESSION, O_CREAT | O_WRONLY | O_CLOEXEC, 0644));
 		unlink(PJ_AA_FOCUS);   // one left from before
 		aa_session(fd, &t, sink, touchp);
@@ -1589,6 +1588,29 @@ static _Noreturn void aa_mcu_serve(const char *ip, const char *ssid, const char 
 // (that connection is what gives Android Auto its window to start wireless projection).
 #define HFP_HF_UUID    "0000111e-0000-1000-8000-00805f9b34fb"
 #define HFP_PATH       "/wattline/aa/hfp"
+// Calls stay off the Dash while a phone's picture is up: Android Auto needs the phone's HFP link to start, but once a
+// session is up (PJ_SESSION locked: Android Auto's, or another projection's helper) a phone would send its calls here,
+// where nothing plays them. So HFP_DROP_S after a session's start every HFP link is shut (the AA RFCOMM stays: without
+// it the phone ends the session) and new ones are refused until the session ends; the phone keeps its other hands-free
+// device, the car's own, for calls. A session that ends within HFP_KEEP_S of the drop may have needed it: HFP is then
+// left alone until this aa bt's end (the next dash-aa start).
+#ifndef POLLRDHUP
+#define POLLRDHUP 0x2000   /* Linux's, without _GNU_SOURCE */
+#endif
+#define HFP_DROP_S 10
+#define HFP_KEEP_S 60
+#define HFP_KEPT 8
+static int hfp_fd[HFP_KEPT] = { -1, -1, -1, -1, -1, -1, -1, -1 };   /* each HFP link's socket, beside its child's */
+static int hfp_dropped, hfp_keep;
+static int pj_session_live(void)   /* a projection session holds PJ_SESSION's lock (another process: aa serve, a helper) */
+{
+	int fd = open(PJ_SESSION, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return 0;
+	struct flock fl = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+	int live = fcntl(fd, F_GETLK, &fl) == 0 && fl.l_type != F_UNLCK;
+	close(fd);
+	return live;
+}
 static bt_extra_t extras[BT_EXTRA_MAX];   /* BT_EXTRA's profiles whose helper runs (registered) */
 static int nextras;
 static char extra_path[BT_EXTRA_MAX][32];
@@ -1691,11 +1713,19 @@ static void profile_method(GDBusConnection *conn, const char *sender, const char
 			fprintf(stderr, "aa: %s on %s: to %s\n", dev, extras[x].name, extras[x].sock);
 			if (hand_fd(fd, extras[x].sock) && extras[x].dial) extra_retry(x, dev);
 		} else if (!strcmp(path, HFP_PATH)) {
+			if (hfp_dropped) {   /* a session's picture up: its calls are not for us (hfp_watch) */
+				fprintf(stderr, "aa: phone %s HFP refused: a session is up\n", dev);
+				close(fd);
+				return;
+			}
 			// HFP link lives for the whole BT session -> handle in a child so the main loop keeps serving
 			fprintf(stderr, "aa: phone %s connected HFP; establishing SLC\n", dev);
 			pid_t c = fork();
 			if (c == 0) { close_inherited(fd); hfp_handle(fd); _exit(0); }
-			close(fd);
+			int k = 0;   /* kept here too, to shut it when a session comes */
+			while (k < HFP_KEPT && hfp_fd[k] >= 0) k++;
+			if (k < HFP_KEPT) hfp_fd[k] = fd;
+			else close(fd), fprintf(stderr, "aa: %d HFP links already: this one not shut with a session\n", HFP_KEPT);
 		} else if (!strcmp(path, PROFILE_PATH)) {
 			// RFCOMM lives for the whole wireless session: after the creds, the phone sends WifiConnectStatus here
 			// and keeps this link as its "car present" signal while projecting. Closing it right after the creds
@@ -1969,6 +1999,31 @@ static int extras_register(GDBusConnection *bus, GDBusNodeInfo *ni, bt_creds *cr
 	return nextras;
 }
 
+static gboolean hfp_watch(gpointer user)
+{
+	(void)user;
+	static int64_t live_since, dropped_at;
+	int64_t now = now_us() / 1000000;
+	for (int i = 0; i < HFP_KEPT; i++) {   /* links the phone has closed: their sockets go */
+		struct pollfd p = { hfp_fd[i], POLLRDHUP, 0 };
+		if (hfp_fd[i] >= 0 && poll(&p, 1, 0) > 0 && (p.revents & (POLLRDHUP | POLLHUP | POLLERR | POLLNVAL))) close(hfp_fd[i]), hfp_fd[i] = -1;
+	}
+	if (!pj_session_live()) {
+		if (hfp_dropped && now - dropped_at < HFP_KEEP_S && !hfp_keep)
+			hfp_keep = 1, fprintf(stderr, "aa: the session ended %d s after HFP was shut: HFP kept until Android Auto starts again\n", (int)(now - dropped_at));
+		else if (hfp_dropped) fprintf(stderr, "aa: the session ended: HFP taken again\n");
+		hfp_dropped = 0, live_since = 0;
+		return G_SOURCE_CONTINUE;
+	}
+	if (!live_since) live_since = now;
+	if (hfp_dropped || hfp_keep || now - live_since < HFP_DROP_S) return G_SOURCE_CONTINUE;
+	hfp_dropped = 1, dropped_at = now;
+	int n = 0;
+	for (int i = 0; i < HFP_KEPT; i++) if (hfp_fd[i] >= 0) shutdown(hfp_fd[i], SHUT_RDWR), close(hfp_fd[i]), hfp_fd[i] = -1, n++;
+	fprintf(stderr, "aa: session up: %d HFP link%s shut, calls to the phone's other hands-free device\n", n, n == 1 ? "" : "s");
+	return G_SOURCE_CONTINUE;
+}
+
 static int aa_bt_serve(const char *ip, const char *ssid, const char *key, const char *bssid)
 {
 	signal(SIGCHLD, SIG_IGN);   // auto-reap the forked HFP handlers
@@ -2004,6 +2059,7 @@ static int aa_bt_serve(const char *ip, const char *ssid, const char *key, const 
 	if (reg_profile(bus, ni, HFP_PATH, HFP_HF_UUID, g_variant_builder_end(&ho), &cr)) return -1;
 
 	int nx = extras_register(bus, ni, &cr);
+	g_timeout_add_seconds(2, hfp_watch, NULL);
 	if (aa_on) fprintf(stderr, "aa: profiles up (AA %s ch %d + HFP%s%.0d%s); waiting for the phone\n",
 		AA_BT_UUID, AA_BT_RFCOMM_CHANNEL, nx ? " + " : "", nx, nx ? " more" : "");
 	else fprintf(stderr, "aa: profiles up (HFP%s%.0d%s, no Android Auto); waiting for the phone\n",

@@ -26,6 +26,12 @@
 // together), and again if a phone still gets in (one dialling in as it went off). Only mcud sends AT#CB: a client's is
 // refused. $MCUD_RUN/mcud.phone is there while a phone is connected (the MCU's IB, until IA): dash-aa calls one
 // (AT#CC) if none has come.
+// Calls stay off the screen while a phone's picture is up: once a projection session has held $MCUD_RUN/dash-pj-session's
+// lock (Android Auto's aa serve, or another projection's helper) for $MCUD_DROP_MS (10 s), Bluetooth goes off (AT#CB) for
+// the rest of it, so the phone sends its calls to its other hands-free device, the car's own; on again as it ends. The
+// MCU's firmware has no way to drop its HFP alone, and a phone may end its projection without the Bluetooth link: a
+// session that ends within $MCUD_KEEP_MS (60 s) of that leaves Bluetooth on for the sessions after it, until dash-aa's
+// marks go (Android Auto turned off).
 // Log on stderr: the MCU's lines (a phone's address and name only as their codes) and its key frames.
 //
 //   mcud [tty] [socket]      defaults /dev/ttyS1 /run/mcud.sock
@@ -160,12 +166,39 @@ static int there(const char *dir, const char *name)
 	return access(p, F_OK) == 0;
 }
 
-// A session on or starting, which the MCU's Bluetooth is for (see the top)
+// a projection session's picture up: dash-pj-session locked by another process
+static int session_live(void)
+{
+	char p[256];
+	snprintf(p, sizeof p, "%s/dash-pj-session", env_or("MCUD_RUN", "/run"));
+	int fd = open(p, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return 0;
+	struct flock fl = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+	int live = fcntl(fd, F_GETLK, &fl) == 0 && fl.l_type != F_UNLCK;
+	close(fd);
+	return live;
+}
+static int64_t live_since = -1, dropped_at = -1;   // the session's start as seen; Bluetooth off for it then (-1 not)
+static int bt_keep;                                  // a session ended soon after that: on through the next ones
+
+// A session on or starting, which the MCU's Bluetooth is for, but not past the start of its picture (see the top)
 static int bt_wanted(int64_t now)
 {
 	const char *run = env_or("MCUD_RUN", "/run");
-	if (there(run, "dash-aa") || there(run, "dash-aa.starting")) return 1;
-	return now - started < atoi(env_or("MCUD_AA_KEPT_MS", "120000")) && there(env_or("MCUD_DATA", "/data"), "aa-on");
+	int on = there(run, "dash-aa") || there(run, "dash-aa.starting") ||
+		 (now - started < atoi(env_or("MCUD_AA_KEPT_MS", "120000")) && there(env_or("MCUD_DATA", "/data"), "aa-on"));
+	if (!on) { bt_keep = 0, live_since = dropped_at = -1; return 0; }
+	if (!session_live()) {
+		if (dropped_at >= 0 && now - dropped_at < atoi(env_or("MCUD_KEEP_MS", "60000")) && !bt_keep)
+			bt_keep = 1, logf_("the session ended %lld ms after Bluetooth went off: kept on until Android Auto is off",
+					   (long long)(now - dropped_at));
+		live_since = dropped_at = -1;
+		return 1;
+	}
+	if (live_since < 0) live_since = now;
+	if (bt_keep || now - live_since < atoi(env_or("MCUD_DROP_MS", "10000"))) return 1;
+	if (dropped_at < 0) dropped_at = now;
+	return 0;
 }
 
 static void no_phone(void)   // Bluetooth off: no phone on it, whether or not the MCU says so (dash-aa calls one back)
@@ -188,7 +221,9 @@ static void bt_watch(int64_t now)
 	bt = want;
 	send_frame(F_AT, want ? "AT#CA\r\n" : "AT#CB\r\n", 7);
 	if (!want) no_phone();
-	logf_(want ? "Bluetooth on (AT#CA): a session on or starting" : "Bluetooth off (AT#CB): no session on");
+	logf_(want ? "Bluetooth on (AT#CA): a session on or starting" : dropped_at >= 0 ?
+	      "Bluetooth off (AT#CB): a session's picture up, its calls to the phone's other hands-free device" :
+	      "Bluetooth off (AT#CB): no session on");
 }
 
 // a line from the MCU's Bluetooth
@@ -214,7 +249,7 @@ static void mcu_line(const char *l)
 		if (bt == 0) bt_watch(ms());   // (a session's mark just made, this pass's look still to come: on, not off again)
 		if (bt == 0) {   // with Bluetooth off: one that was dialling in as it went off (seen once). Off again: that holds
 			send_frame(F_AT, "AT#CB\r\n", 7);
-			logf_("Bluetooth off again (AT#CB): a phone connected with no session on");
+			logf_("Bluetooth off again (AT#CB): a phone connected while it is off");
 		} else {
 			char p[256];
 			snprintf(p, sizeof p, "%s/mcud.phone", env_or("MCUD_RUN", "/run"));
