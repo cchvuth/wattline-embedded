@@ -74,22 +74,26 @@ The rest of this page is for developers.
 
 Wireless Android Auto requires a **Google-signed head-unit certificate**: the phone pins Google's Android Auto CA, so a self-signed certificate is rejected at the TLS handshake ("communication error 7"). Supply your own `aa.crt` / `aa.key` (PEM).
 
-Place them on the Dash at — and they persist across reboot **and** reflash (`/data` is a separate partition):
+Put them on the screen's data partition, where they stay through restarts and updates (a freshly flashed card starts
+without them):
 
-```
-/data/wattline/aa.crt    # PEM certificate (leaf; append the CA chain if the phone wants it)
-/data/wattline/aa.key    # PEM private key   (chmod 600)
-```
+| File | On the screen | Mode |
+|---|---|---|
+| `aa.crt` | `/data/wattline/aa.crt` (PEM certificate; append the CA chain if a phone wants it) | 644 |
+| `aa.key` | `/data/wattline/aa.key` (PEM private key) | 600 |
 
-How to put the files there:
+The data partition is the card's ext4 one: partition 3, label `DASHDATA2`, on the T113 Dash; partition 2, label
+`WATTDATA`, on the F133 screen. Two ways to get the files there:
 
-- **Over SSH** (enable SSH in **Settings → Advanced**, pair a key):
+- **Over SSH** (on the screen: Wi-Fi icon → Settings → Advanced → Pair a computer):
   ```
-  scp aa.crt aa.key root@<dash-ip>:/data/wattline/
+  scp aa.crt aa.key root@<screen-ip>:/data/wattline/
+  ssh root@<screen-ip> 'chmod 600 /data/wattline/aa.key && reboot'
   ```
-- **Or** power off, take the card out, and mount its data partition (ext4, label `DASHDATA2`) on a computer, then copy the files into `wattline/`.
+- **With the card in a computer:** mount the ext4 partition (Linux reads it as is; macOS and Windows need an ext4
+  driver) and copy both files into its `wattline/` folder.
 
-No certificate ships with the Dash, and none is generated: the on-screen **Android Auto** button (bottom-right of the dashboard) appears only once a Google-signed certificate is in place. A self-signed certificate (phones reject it) is set aside at boot as `aa.crt.unusable` / `aa.key.unusable`. One whose `aa.key` is missing, passphrase-protected, or belongs to another certificate (or that cannot be read) is left in place, but the button stays hidden until it is fixed and the Dash restarts. `aa certcheck /data/wattline/aa.crt /data/wattline/aa.key` says which (exit 1 self-signed, 2 the key, 3 no readable certificate). Android Auto left on by its button comes back on after a restart. Tapping the button starts Android Auto.
+No certificate ships with either screen, and none is generated: the on-screen **Android Auto** button (bottom-right of the dashboard) appears only once a Google-signed certificate is in place. A self-signed certificate (phones reject it) is set aside at boot as `aa.crt.unusable` / `aa.key.unusable`. One whose `aa.key` is missing, passphrase-protected, or belongs to another certificate (or that cannot be read) is left in place, but the button stays hidden until it is fixed and the screen restarts. `aa certcheck /data/wattline/aa.crt /data/wattline/aa.key` says which (exit 1 self-signed, 2 the key, 3 no readable certificate). Android Auto left on by its button comes back on after a restart. Tapping the button starts Android Auto.
 
 ## How to build
 
