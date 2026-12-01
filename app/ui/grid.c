@@ -44,6 +44,7 @@ static struct {
 static lv_obj_t *grid_root, *grid_page[GRID_PAGES], *grid_dots[GRID_PAGES], *grid_bar;
 static int grid_pages, grid_at; /* pages built; the one shown */
 static bool grid_edit, grid_shown;
+static uint32_t grid_swiped_at; /* a swipe's moment: the card it began on takes no tap from the same finger */
 static char grid_built[sizeof ST.grid + 16]; /* the layout as built (ST.grid and the columns): a change rebuilds */
 static struct {
 	float x0, y0, cw, ch, gap;
@@ -322,6 +323,7 @@ static void gw_build(int i)
 	lv_obj_set_style_radius(c, ri(GG.ch * 0.12f), 0);
 	pressed_look(c, 0x30FFFFFF);
 	tappable(c, gw_tap, i, 0);
+	lv_obj_set_press_lock(c, true); /* kept while the finger moves: a swipe over several cards is one gesture */
 	lv_obj_add_event_cb(c, gw_long, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
 	lv_obj_set_gesture_bubble(c, true);
 	memset(gv[i].t, 0, sizeof gv[i].t);
@@ -596,6 +598,17 @@ static void grun_fig(lv_obj_t *r, int stat, float v, float big, float small)
 	pp[1].gap = GG.ch * 0.03f;
 	run_set(r, pp, unit[0] && !isnan(v) ? 2 : 1);
 }
+/* a figure with its name before it, small (the 4x2 gauges' figures beside them) */
+static void grun_named(lv_obj_t *r, const char *name, int stat, float v)
+{
+	char num[24];
+	const char *unit;
+	uint32_t col;
+	gs_fmt(stat, v, num, sizeof num, &unit, &col);
+	part_t pp[3] = {TXT(gf(MEDIUM, 0.1f), W54, name), TXT(gf(LIGHT, 0.2f), col, num), TXT(gf(REGULAR, 0.1f), W70, unit)};
+	pp[1].gap = GG.ch * 0.06f, pp[2].gap = GG.ch * 0.03f;
+	run_set(r, pp, unit[0] && !isnan(v) ? 3 : 2);
+}
 static void grun_text(lv_obj_t *r, const char *num, const char *unit, uint32_t col, float big, float small)
 {
 	part_t pp[2] = {TXT(gf(LIGHT, big), col, num), TXT(gf(REGULAR, small), W70, unit)};
@@ -715,10 +728,10 @@ static void gw_set(int i, const dash_state_t *s)
 		set_text(gv[i].t[0], "%s", s->kph ? "km/h" : "mph");
 		garc_set(gv[i].arc, v, ACCENT);
 		if (gv[i].t[2]) {
-			grun_fig(gv[i].t[2], BS_SPEED_LIMIT, s->gs[BS_SPEED_LIMIT], 0.2f, 0.1f);
-			grun_text(gv[i].t[3], bt_stat_word(BS_GEAR, s->gs[BS_GEAR])[0] ? bt_stat_word(BS_GEAR, s->gs[BS_GEAR]) : "—", "GEAR", WHITE, 0.2f, 0.1f);
-			grun_fig(gv[i].t[4], BS_PEDAL, s->gs[BS_PEDAL], 0.2f, 0.1f);
-			grun_text(gv[i].t[5], bt_stat_word(BS_AUTOPILOT, s->gs[BS_AUTOPILOT]), "", s->gs[BS_AUTOPILOT] > 0 ? ACCENT : W54, 0.16f, 0.1f);
+			grun_named(gv[i].t[2], "LIMIT", BS_SPEED_LIMIT, s->gs[BS_SPEED_LIMIT]);
+			grun_named(gv[i].t[3], "GEAR", BS_GEAR, s->gs[BS_GEAR]);
+			grun_named(gv[i].t[4], "PEDAL", BS_PEDAL, s->gs[BS_PEDAL]);
+			grun_named(gv[i].t[5], "ASSIST", BS_AUTOPILOT, s->gs[BS_AUTOPILOT]);
 		}
 		break;
 	}
@@ -728,10 +741,10 @@ static void gw_set(int i, const dash_state_t *s)
 		set_text(gv[i].t[0], "BATTERY POWER");
 		garc_set(gv[i].arc, v, !isnan(v) && v < 0 ? REGEN : ACCENT);
 		if (gv[i].t[2]) {
-			grun_fig(gv[i].t[2], BS_FRONT_KW, s->gs[BS_FRONT_KW], 0.2f, 0.1f);
-			grun_fig(gv[i].t[3], BS_REAR_KW, s->gs[BS_REAR_KW], 0.2f, 0.1f);
-			grun_fig(gv[i].t[4], BS_MAX_DISCHARGE, s->gs[BS_MAX_DISCHARGE], 0.2f, 0.1f);
-			grun_fig(gv[i].t[5], BS_MAX_REGEN, s->gs[BS_MAX_REGEN], 0.2f, 0.1f);
+			grun_named(gv[i].t[2], "FRONT", BS_FRONT_KW, s->gs[BS_FRONT_KW]);
+			grun_named(gv[i].t[3], "REAR", BS_REAR_KW, s->gs[BS_REAR_KW]);
+			grun_named(gv[i].t[4], "MAX OUT", BS_MAX_DISCHARGE, s->gs[BS_MAX_DISCHARGE]);
+			grun_named(gv[i].t[5], "MAX REGEN", BS_MAX_REGEN, s->gs[BS_MAX_REGEN]);
 		}
 		break;
 	}
@@ -744,10 +757,10 @@ static void gw_set(int i, const dash_state_t *s)
 		set_text(gv[i].t[0], "%s %s", num, unit);
 		garc_set(gv[i].arc, s->gs[BS_SOC], REGEN);
 		if (gv[i].t[2]) {
-			grun_fig(gv[i].t[2], BS_PACK_LEFT, s->gs[BS_PACK_LEFT], 0.2f, 0.1f);
-			grun_fig(gv[i].t[3], BS_CELL_TMIN, s->gs[BS_CELL_TMIN], 0.2f, 0.1f);
-			grun_fig(gv[i].t[4], BS_IMBALANCE, s->gs[BS_IMBALANCE], 0.2f, 0.1f);
-			grun_text(gv[i].t[5], s->gs[BS_HEATING] == 1 ? "HEATING" : "", "", WARN, 0.14f, 0.1f);
+			grun_named(gv[i].t[2], "LEFT", BS_PACK_LEFT, s->gs[BS_PACK_LEFT]);
+			grun_named(gv[i].t[3], "CELLS", BS_CELL_TMIN, s->gs[BS_CELL_TMIN]);
+			grun_named(gv[i].t[4], "IMBALANCE", BS_IMBALANCE, s->gs[BS_IMBALANCE]);
+			grun_named(gv[i].t[5], "HEATING", BS_HEATING, s->gs[BS_HEATING]);
 		}
 		break;
 	}
@@ -875,6 +888,7 @@ static void grid_swipe(lv_event_t *e)
 {
 	(void)e;
 	lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+	if (d == LV_DIR_LEFT || d == LV_DIR_RIGHT) grid_swiped_at = lv_tick_get() | 1;
 	if (d == LV_DIR_LEFT && grid_at + 1 < grid_pages) grid_show_page(grid_at + 1);
 	else if (d == LV_DIR_RIGHT && grid_at > 0) grid_show_page(grid_at - 1);
 }
@@ -893,6 +907,7 @@ static void gw_tap(lv_event_t *e)
 {
 	int i = (int)(intptr_t)lv_event_get_user_data(e);
 	if (FRESH(dash_at, 700) || i < 0 || i >= gw_n) return;
+	if (grid_swiped_at && lv_tick_elaps(grid_swiped_at) < 400) return; /* the end of a swipe, not a tap */
 	if (grid_edit) {
 		grid_menu(i);
 		return;
@@ -910,6 +925,7 @@ static void gw_tap(lv_event_t *e)
 static void gw_opt_tap(lv_event_t *e)
 {
 	int a = (int)(intptr_t)lv_event_get_user_data(e), i = a >> 8, j = a & 255;
+	if (grid_swiped_at && lv_tick_elaps(grid_swiped_at) < 400) return;
 	if (FRESH(dash_at, 700) || i < 0 || i >= gw_n || grid_edit) {
 		if (grid_edit && i >= 0 && i < gw_n) grid_menu(i);
 		return;
@@ -1076,6 +1092,7 @@ static void grid_toolbar(bool on)
 			lv_obj_center(l);
 		}
 	}
+	lv_obj_move_to_index(grid_bar, 0); /* under the dialogs and menus it opens (they share the top layer) */
 	show(grid_bar, on);
 	for (int i = 0; i < gw_n; i++)
 		if (gv[i].card) border(gv[i].card, on ? W38 : GRID_CARD, on ? px(1.5f) : 0);
@@ -1089,6 +1106,7 @@ static void grid_init(lv_obj_t *scr)
 	place(grid_root, 0, 0, G.W, G.H);
 	fill(grid_root, BLACK);
 	lv_obj_set_clickable(grid_root, true);
+	lv_obj_set_gesture_bubble(grid_root, false); /* the gestures stop here (each card and page passes them up) */
 	lv_obj_add_event_cb(grid_root, grid_swipe, LV_EVENT_GESTURE, NULL);
 	lv_obj_add_event_cb(grid_root, grid_bg_long, LV_EVENT_LONG_PRESSED, NULL);
 	show(grid_root, false);

@@ -2784,7 +2784,7 @@ static lv_obj_t *tip, *snack, *snack_wheel, *snack_text;
 static lv_obj_t *project, *project_video, *pj_hint, *pj_gear, *pj_bar, *pj_bar_fill, *pj_soc, *pj_cold, *pj_range,
 	*pj_belt, *pj_grip, *pj_info, *pj_exit;
 static lv_obj_t *panel, *panel_msg, *settings, *set_dlg, *set_status, *set_step, *set_wheel, *set_sw[14], *set_car_btn[6], *set_slider, *set_bl_note, *set_offset, *set_offset_note, *net_list, *near_list, *net_edit, *net_ta[2],
-	*net_kb, *net_err, *set_bt_line, *set_wifi_line, *set_net_line, *set_car_ask, *set_tz_btn, *set_host_l;
+	*net_kb, *net_err, *set_bt_line, *set_wifi_line, *set_net_line, *set_car_ask, *set_tz_btn, *set_host_l, *set_grid_btn;
 enum { HOST_SLOT = -2 }; /* edit_slot: the editor holds the Panda's address, not a network */
 static lv_timer_t *tip_timer;
 
@@ -3688,6 +3688,19 @@ static void tz_tap(lv_event_t *e)
 	tz_look();
 	save(DASH_SETTINGS_SAVE);
 }
+/* the Bluetooth grid's mode: while Bluetooth is the only source, always, never (a tap, the next) */
+static void grid_look(void)
+{
+	static const char *const w[3] = {[DASH_GRID_OFF] = "Off", [DASH_GRID_BT] = "Bluetooth only", [DASH_GRID_ALWAYS] = "Always"};
+	set_text(lv_obj_get_child(set_grid_btn, 0), "%s", w[ST.grid_mode >= 0 && ST.grid_mode <= 2 ? ST.grid_mode : DASH_GRID_BT]);
+}
+static void grid_mode_tap(lv_event_t *e)
+{
+	(void)e;
+	ST.grid_mode = ST.grid_mode == DASH_GRID_BT ? DASH_GRID_ALWAYS : ST.grid_mode == DASH_GRID_ALWAYS ? DASH_GRID_OFF : DASH_GRID_BT;
+	grid_look();
+	save(DASH_SETTINGS_SAVE);
+}
 static void host_tap(lv_event_t *e)
 {
 	(void)e;
@@ -4327,6 +4340,8 @@ static void settings_build(void)
 	switch_row(c, "Tyre pressure in psi", 11, cw);
 	switch_row(c, "24-hour clock", 1, cw); /* the zone's name on a button: a tap, the next */
 	set_tz_btn = button_row(c, text_block(c, "Time zone", "The arrival and charge clocks, summer time included"), "UTC", tz_tap, cw);
+	set_grid_btn = button_row(c, text_block(c, "Widget grid", "Your own widgets on four rows, for driving on Bluetooth alone (ScanMyTesla mode off). A long press on it edits them"),
+				  "Always", grid_mode_tap, cw);
 	/* the networks, two columns across the page: the status and the saved ones; what is in range (settings_fill_nets) */
 	float nw = w - xp - pad, ncw = (nw - PB(32)) / 2;
 	c = set_page[3];
@@ -4770,6 +4785,7 @@ void dash_ui_show(int v)
 		settings_fill_nets();
 		if (set_tab == 3) save(DASH_NET_SCAN); /* opened on the Network tab: a fresh Nearby list */
 		tz_look();
+		grid_look();
 		set_text(set_host_l, "Panda: %s:%d", ST.panda_host, ST.panda_port);
 	}
 	if (v == DASH_VIEW_NETWORK) {

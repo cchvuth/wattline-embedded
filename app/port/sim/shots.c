@@ -94,7 +94,7 @@ static int shot(lv_display_t *d, const char *out, const char *name, const dash_s
 	return diff != 0 || painted;
 }
 
-#if DASH_PHONE_LAYOUT
+/* (both layouts: the grid is tested on each) */
 /* A finger on the panel, read as its touches are (a read a frame), through LVGL's own gestures. */
 static lv_indev_t *finger;
 static lv_point_t finger_at;
@@ -115,7 +115,7 @@ static void touch(int x, int y, int hold) /* a finger on x, y for [hold] ms, rea
 static lv_obj_t *find_label(lv_obj_t *o, const char *text);
 /* The split's bar's buttons as LVGL finds them under a finger, row by row (past the links at its left end, not Exit):
  * n of them, their boxes into [a]. */
-static int bar_buttons(lv_area_t a[12])
+static __attribute__((unused)) int bar_buttons(lv_area_t a[12])
 {
 	int n = 0;
 	for (int y = 4; y < PJ_RGN_Y; y += 8)
@@ -144,7 +144,7 @@ static void swipe(int x0, int y0, int x1, int y1) /* from x0, y0 to x1, y1 in ei
 	lv_indev_read(finger);
 }
 static int wholes; /* frames asked whole (dash_ui_whole_frame, as a port with the G2D sets it) */
-static void count_whole(void) { wholes++; }
+static __attribute__((unused)) void count_whole(void) { wholes++; }
 static dash_settings_t saved; /* the settings as the UI last handed them over to be saved */
 static int saves, presses;
 static void on_save(int what, const dash_settings_t *st, void *ctx)
@@ -152,8 +152,7 @@ static void on_save(int what, const dash_settings_t *st, void *ctx)
 	if (what == DASH_SETTINGS_SAVE) saved = *st, saves++;
 }
 static int pressed; /* the action last pressed */
-static void on_press(int action, void *ctx) { presses++, pressed = action; }
-#endif
+static __attribute__((unused)) void on_press(int action, void *ctx) { presses++, pressed = action; }
 
 static int expect(bool ok, const char *what)
 {
@@ -731,5 +730,53 @@ int main(int argc, char **argv)
 						    .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}});
 	}
 #endif
+	/* The Bluetooth grid (ui/grid.c): every widget at each of its sizes over three pages (a swipe to the next), the
+	 * edit mode (a long press, a widget's menu, a size picked: the layout saved), and the default set back. */
+	{
+		dash_state_t s;
+		for (int k = 0; k < scene_count; k++)
+			if (!strcmp(scenes[k].name, "bluetooth-only")) scenes[k].fill(&s);
+		static const char *const all =
+			"speed:2x2;power:2x2;battery:2x2;nav:4x1;media:4x1;stat:1x1:soc;stat:2x1:power;stat:2x2:cell_avg;"
+			"act:1x1:Open|Trunk;act:2x1:Open|Frunk;act:2x2:Autopilot|Follow Distance;combo:2x1:outside,cabin,lv_v;"
+			"stat:4x2:power;combo:2x2:soc,range,pack_left;trip:2x1:0;trip:2x2:2;nav:2x1;media:2x1;clock:1x1;links:1x1;"
+			"trip:4x2:1;nav:4x2;media:4x2;speed:4x2;"
+			"power:4x2;battery:4x2;battery:1x1;tyres:1x1;tyres:2x2;warn:2x1;warn:4x2;clock:2x1;proj:1x1;proj:2x1;proj:2x2;links:2x1";
+		dash_settings_t st = {.minor_figures = true, .grid_mode = DASH_GRID_ALWAYS, .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}};
+		snprintf(st.grid, sizeof st.grid, "%s", all);
+		dash_ui_settings(&st);
+		bad |= shot(d, out, "grid-sizes-1", &s, DASH_VIEW_DASH);
+		lv_indev_t *gf = finger = lv_indev_create();
+		lv_indev_set_type(gf, LV_INDEV_TYPE_POINTER);
+		lv_indev_set_read_cb(gf, finger_read);
+		clock_ms += 800;
+		swipe(W * 3 / 4, H / 2, W / 4, H / 2);
+		bad |= shot(d, out, "grid-sizes-2", &s, -1);
+		swipe(W * 3 / 4, H / 2, W / 4, H / 2);
+		bad |= shot(d, out, "grid-sizes-3", &s, -1);
+		swipe(W / 4, H / 2, W * 3 / 4, H / 2);
+		swipe(W / 4, H / 2, W * 3 / 4, H / 2);
+		/* a long press: the edit mode; a tap on the first widget: its menu; its 4x2 picked: saved so */
+		dash_ui_set_settings_cb(on_save, NULL);
+		saves = 0;
+		touch(W / 10, H / 4, 900);
+		bad |= shot(d, out, "grid-edit", &s, -1);
+		clock_ms += 800;
+		touch(W / 10, H / 4, 48);
+		bad |= shot(d, out, "grid-edit-menu", &s, -1);
+		bad |= expect(tap_label(lv_layer_top(), "   4x2") && saves == 1 && !strncmp(saved.grid, "speed:4x2;", 10),
+			      "the grid's menu: the speedometer at 4x2, saved");
+		bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's edit mode: Done");
+		bad |= shot(d, out, "grid-edited", &s, -1);
+		/* the default set back from an empty layout */
+		st.grid[0] = 0;
+		dash_ui_settings(&st);
+		bad |= shot(d, out, "grid-default", &s, -1);
+		dash_ui_set_settings_cb(NULL, NULL);
+		lv_indev_delete(gf);
+		finger = NULL;
+		dash_ui_settings(&(dash_settings_t){.minor_figures = true,
+						    .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}});
+	}
 	return bad;
 }
