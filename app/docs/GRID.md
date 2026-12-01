@@ -12,15 +12,24 @@ the car's functions.
   and a size in cells (1x1, 2x1, 1x2, 2x2, 3x2, 4x2, 4x4 ...). The list is packed into the grid in order, first fit, row
   by row; one that no longer fits starts the next page. The same list works on every screen width.
 - **Pages** swipe left and right, with dots.
-- **Edit mode** (a long press on any widget): tap a widget for its menu (size, what it shows, move earlier or later,
-  remove), "+" to add one from the catalogue (stats and actions by group, then the specials). Saved in settings.conf
-  (`grid=`), one line.
+- **Edit mode** (a long press that stays put, parked: not on the move; it ends by itself after a minute): drag a card
+  onto another to take its place (onto an empty spot: the page's end; to a screen edge: towards the next page); tap a
+  widget for its menu (size, what it shows, earlier, later, remove); the toolbar adds one from the catalogue (figures and
+  buttons by group, then the specials), opens Car controls or Settings, or brings the default set back. Saved in
+  settings.conf (`grid=`), one line; an addition that would not fit that line, or past the last page, is refused.
+- **Look:** cards white at 5 % over the black; each figure as big as its card allows, smaller only when a value would
+  not fit; no text under 11 dp.
 
 ## When it shows
 
-Automatically while Bluetooth is the only source (live, no WiFi stream), unless switched off in Settings (Display:
-"Grid when Bluetooth only"). With WiFi live the usual dash comes back. On Bluetooth alone the Commander is asked for
-every field at once (`subscribe_all`), falling back to the field list if it refuses.
+Automatically while Bluetooth is the only source (live, no WiFi stream), held 3 s before the screen swaps (a WiFi
+stall swaps nothing), unless set otherwise in Settings (Display: "Widget grid": Bluetooth only, Always, Off). With
+WiFi live the usual dash comes back. The glows and the snackbar show over the grid.
+
+**Bluetooth asks only for what is shown:** while the grid shows, the Commander is subscribed to the fields of the
+widgets on the page in view (`dash_ui_bt_fields`, each stat's in `bt_stat_fields`), a trip's while any trip widget is
+in the grid, and the gear; again whenever that set changes (a page turned, a widget added); the full list when the
+grid goes.
 
 ## Widgets
 
@@ -29,7 +38,7 @@ every field at once (`subscribe_all`), falling back to the field list if it refu
 | Stat (any one) | 1x1, 2x1, 2x2, 4x2 | the figure and unit; + label and a bar; a gauge; a large gauge with the session's lowest and highest |
 | Action (any one) | 1x1, 2x1, 2x2 | its icon; + its name and state; each of its options as a button |
 | 3 in 1 | 2x1, 2x2 | any three stats, side by side; stacked with labels |
-| Trip | 2x1, 2x2, 4x2 | one period (Today, Since charge, Trip A, Trip B): distance, kWh, Wh/km, average speed, time; computed here from speed and pack power over time, kept across restarts; A and B reset from its menu |
+| Trip | 2x1, 2x2, 4x2 | one period (Today, Since charge, Trip A, Trip B; a tap shows the next): distance, kWh, Wh/km, average speed, time; computed here from speed and pack power over time whatever shows, kept across restarts (settings.conf `trip=`); A and B reset from its menu |
 | Navigation | 2x1, 4x1, 4x2 | destination; + arrival and distance; + battery at arrival and traffic delay |
 | Media | 2x1, 4x1, 4x2 | title; + artist and source; + progress and volume |
 | Speed, Power, Battery | 2x2, 4x2 | gauges |
