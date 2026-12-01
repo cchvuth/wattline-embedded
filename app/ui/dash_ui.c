@@ -3242,6 +3242,24 @@ static void aa_tap(lv_event_t *e)
 	aa_pending = !up, aa_pending_x = false, aa_pending_at = lv_tick_get();
 	if (up) aa_stopping = true, aa_stop_at = lv_tick_get();
 }
+/* Android Auto's buttons as they should look, the dash's and the grid's: [cert] a head-unit certificate is there (else
+ * AA's button is not shown), [aa] / [x] each lit (its mode up, a tap pending, or projecting); a pending start and a stop
+ * settled here, each frame. */
+static void aa_look(bool *cert, bool *aa, bool *x)
+{
+	*cert = access(dash_ui_aa_cert, F_OK) == 0 && access(PJ_AA_UNUSABLE, F_OK) != 0;
+	*aa = *x = false;
+	if (!*cert && !x_btn) return;
+	bool up = access(dash_ui_aa_up, F_OK) == 0, xup = up && extra_up();
+	if ((up && xup == aa_pending_x) || (aa_pending && !aa_start_running())) aa_pending = false;
+	/* (not while a start still holds its lock: Exit in a start's last moments finds no mark yet, and the start
+	 * then keeps one until that stop has ended: the button showed on, and a tap sent a second stop) */
+	if (aa_stopping && ((!up && access(aa_start_lock, F_OK) != 0) || lv_tick_elaps(aa_stop_at) > AA_STOP_MS)) aa_stopping = false;
+	/* off: white, as the other icons; on: Android Auto's blue. Off at once on the tap that stops it (dash-aa stop
+	 * takes a few seconds to take the AP and its processes down) */
+	*aa = !aa_stopping && (aa_pending ? !aa_pending_x : !xup && (projecting || up)); /* (a pending start: its button alone) */
+	*x = !aa_stopping && (aa_pending ? aa_pending_x : xup);
+}
 /* the second projection button: its mode up, a stop; else its start (in AA's place if AA is up) */
 static void x_tap(lv_event_t *e)
 {
@@ -4341,7 +4359,7 @@ static void settings_build(void)
 	switch_row(c, "24-hour clock", 1, cw); /* the zone's name on a button: a tap, the next */
 	set_tz_btn = button_row(c, text_block(c, "Time zone", "The arrival and charge clocks, summer time included"), "UTC", tz_tap, cw);
 	set_grid_btn = button_row(c, text_block(c, "Widget grid", "Your own widgets on four rows, for driving on Bluetooth alone (ScanMyTesla mode off). A long press on it edits them"),
-				  "Always", grid_mode_tap, cw);
+				  "Bluetooth only", grid_mode_tap, cw); /* (its widest word: the row's text sized round it) */
 	/* the networks, two columns across the page: the status and the saved ones; what is in range (settings_fill_nets) */
 	float nw = w - xp - pad, ncw = (nw - PB(32)) / 2;
 	c = set_page[3];
@@ -5588,15 +5606,7 @@ void dash_ui_set(const dash_state_t *s)
 	}
 	if (want_pj && !pj_left && view == DASH_VIEW_DASH) dash_ui_show(DASH_VIEW_PROJECT);
 	else if (!want_pj && view == DASH_VIEW_PROJECT) dash_ui_show(DASH_VIEW_DASH);
-	/* The Bluetooth grid in the dash's place (docs/GRID.md): its widgets alone, the press's outcome in the snackbar */
-	if (grid_on(s)) {
-		grid_set(s);
-		set_snack(s);
-		P = *s;
-		first = false;
-		return;
-	}
-	grid_hide();
+	trip_tick(s); /* the grid's trips count whatever shows (the dash, the split, settings) */
 	/* glows: indicators green in step with the flasher, blind spot red (also in the split); brake red at the foot */
 	bool gl = s->live && (s->blind_l || s->ind_l), gr = s->live && (s->blind_r || s->ind_r);
 	show(glow_l, gl);
@@ -5604,6 +5614,17 @@ void dash_ui_set(const dash_state_t *s)
 	icon_color(glow_l, s->blind_l ? ALERT : REGEN);
 	icon_color(glow_r, s->blind_r ? ALERT : REGEN);
 	pj_glow(G.phone && view == DASH_VIEW_PROJECT && gl ? (s->blind_l ? ALERT : REGEN) : 0);
+	/* The Bluetooth grid in the dash's place (docs/GRID.md): its widgets, the glows and the snackbar over them */
+	if (grid_on(s)) {
+		show(glow_b, s->live && s->braking);
+		grid_set(s);
+		set_snack(s);
+		approval_track(s->bt);
+		P = *s;
+		first = false;
+		return;
+	}
+	grid_hide();
 	if (view == DASH_VIEW_PROJECT) { /* the phone-map split: only the compact strip (the ring reused in it) */
 		if (G.phone) {
 			split_phone(s);
@@ -5627,22 +5648,12 @@ void dash_ui_set(const dash_state_t *s)
 
 	/* Android Auto button: only with a head-unit cert in place (else the phone rejects the handshake); green while the
 	 * on-demand bring-up is up, so a tap tears it down rather than leaving the Dash advertising all the time. */
-	bool aa_cert = access(dash_ui_aa_cert, F_OK) == 0 && access(PJ_AA_UNUSABLE, F_OK) != 0;
+	bool aa_cert, aa_on, x_on;
+	aa_look(&aa_cert, &aa_on, &x_on);
 	show(aa_btn, aa_cert);
 	if (x_btn) show(x_btn, true);
-	if (aa_cert || x_btn) {   /* on: AP up (in its mode), a tap pending, or projecting */
-		bool up = access(dash_ui_aa_up, F_OK) == 0, xup = up && extra_up();
-		if ((up && xup == aa_pending_x) || (aa_pending && !aa_start_running())) aa_pending = false;
-		/* (not while a start still holds its lock: Exit in a start's last moments finds no mark yet, and the start
-		 * then keeps one until that stop has ended: the button showed on, and a tap sent a second stop) */
-		if (aa_stopping && ((!up && access(aa_start_lock, F_OK) != 0) || lv_tick_elaps(aa_stop_at) > AA_STOP_MS)) aa_stopping = false;
-		/* off: white, as the other icons; on: Android Auto's blue. Off at once on the tap that stops it (dash-aa stop
-		 * takes a few seconds to take the AP and its processes down) */
-		bool aa_on = aa_pending ? !aa_pending_x : !xup && (projecting || up); /* (a pending start: its button alone) */
-		bool x_on = aa_pending ? aa_pending_x : xup;
-		icon_color(aa_btn, !aa_stopping && aa_on ? AA_BLUE : WHITE);
-		if (x_btn) icon_color(x_btn, !aa_stopping && x_on ? AA_BLUE : WHITE);
-	}
+	icon_color(aa_btn, aa_on ? AA_BLUE : WHITE);
+	if (x_btn) icon_color(x_btn, x_on ? AA_BLUE : WHITE);
 
 	/* Under the settings' dialog the dash's middle (the ring, the car, the figures, the route, the g-meter) is left as
 	 * it was drawn: each part of it that changed had the dialog over it drawn again, the same pixels, three quarters

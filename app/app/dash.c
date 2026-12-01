@@ -372,6 +372,10 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
     }
 #ifdef DASH_CMDR
     if (now >= next_frame) cmdr_hook_wifi_first(wifi_first_now());   // a frame's look at the AA radio (sent on change)
+    {   // the Bluetooth grid's fields: on Bluetooth alone the Commander sends only what it shows
+      uint8_t gf[160];
+      cmdr_hook_fields(gf, (size_t)dash_ui_bt_fields(gf, sizeof gf));
+    }
     cmdr_hook_sync(&d->car, &d->link, &bt, now);
     bool bt_ready = bt.link == BT_BUTTONS || bt.link == BT_LEAN || bt.link == BT_FULL;
     if (bt_ready && !was_ready) link_kick(&d->link, now);   // it still scans: no WiFi with ScanMyTesla off (main.dart)

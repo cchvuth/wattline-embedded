@@ -38,6 +38,7 @@ enum {
   BLE_PRESS,       // cmdr_press(a = cmdr_action, b = parked, gear); replied: result = CMDR_OK / CMDR_E_*, b = last_status
   BLE_WIFI_FIRST,  // cfg.wifi_first = a (the settings' switch)
   BLE_DATA,        // reply only: one vehicle-data push (cfg.on_data); n 0 = the link dropped
+  BLE_FIELDS,      // cmdr_fields(data, n): the Bluetooth grid's fields (sorted), n 0 none
 };
 typedef struct {
   int op, id;  // id is the app's own, echoed in the reply

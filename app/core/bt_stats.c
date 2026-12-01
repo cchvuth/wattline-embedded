@@ -114,6 +114,31 @@ const bt_stat_t bt_stats[BS_COUNT] = {
   [BS_BRIGHTNESS] = S("brightness", "Car screen brightness", "SCREEN", BG_CAR, BU_PCT, 0, 0, 100),
 };
 
+const uint8_t bt_stat_fields[BS_COUNT][5] = {
+  [BS_SOC] = {35, 36, 37, 111}, [BS_RANGE] = {112}, [BS_PACK_NEW] = {34}, [BS_PACK_NOW] = {35}, [BS_PACK_LEFT] = {36},
+  [BS_BUFFER] = {37}, [BS_IDEAL_LEFT] = {31}, [BS_DEGRADATION] = {34, 35}, [BS_CELL_MAX] = {43}, [BS_CELL_MIN] = {44},
+  [BS_CELL_AVG] = {43, 44}, [BS_IMBALANCE] = {43, 44}, [BS_CELL_TMAX] = {41}, [BS_CELL_TMIN] = {42}, [BS_HEATING] = {49},
+  [BS_INLET_PT] = {38}, [BS_INLET_BATT] = {39}, [BS_INLET_TARGET] = {40},
+  [BS_POWER] = {28, 29}, [BS_PACK_V] = {28}, [BS_PACK_A] = {29}, [BS_MAX_DISCHARGE] = {33}, [BS_MAX_REGEN] = {32},
+  [BS_LV_V] = {77}, [BS_LV_A] = {78}, [BS_HV_V] = {79}, [BS_AC_TOTAL] = {45}, [BS_DC_TOTAL] = {46}, [BS_REGEN_TOTAL] = {47},
+  [BS_USED_TOTAL] = {48},
+  [BS_SPEED] = {61}, [BS_FRONT_KW] = {51}, [BS_REAR_KW] = {53}, [BS_PEDAL] = {62}, [BS_REGEN_LEVEL] = {67},
+  [BS_STATOR_F] = {58}, [BS_STATOR_R] = {59}, [BS_GEAR] = {66}, [BS_BRAKE] = {65},
+  [BS_OUTSIDE] = {27}, [BS_CABIN] = {159}, [BS_FAN] = {88}, [BS_HVAC] = {91}, [BS_AC] = {102}, [BS_RECIRC] = {101},
+  [BS_DEFOG] = {98}, [BS_SEAT_FL] = {93}, [BS_SEAT_FR] = {94}, [BS_SEAT_RL] = {95}, [BS_SEAT_RC] = {96}, [BS_SEAT_RR] = {97},
+  [BS_COOL_FL] = {103}, [BS_COOL_FR] = {104}, [BS_WHEEL_HEAT] = {99}, [BS_VENT_WINDOWS] = {92}, [BS_REAR_VENT] = {100},
+  [BS_BIOWEAPON] = {89},
+  [BS_AUTOPILOT] = {105}, [BS_SPEED_LIMIT] = {110}, [BS_FOLLOW] = {109}, [BS_HANDS_ON] = {108}, [BS_BLIND_L] = {106},
+  [BS_BLIND_R] = {107},
+  [BS_DOOR_FL] = {113}, [BS_DOOR_FR] = {114}, [BS_DOOR_RL] = {115}, [BS_DOOR_RR] = {116}, [BS_FRUNK] = {117},
+  [BS_TRUNK] = {118}, [BS_LOCKED] = {119}, [BS_LOW_BEAM] = {81}, [BS_HIGH_BEAM] = {82}, [BS_DRL] = {80, 85},
+  [BS_FOG_F] = {83}, [BS_FOG_R] = {84}, [BS_PARK_LIGHTS] = {85}, [BS_WIPER] = {74},
+  [BS_TYRE_FL] = {132}, [BS_TYRE_FR] = {133}, [BS_TYRE_RL] = {134}, [BS_TYRE_RR] = {135}, [BS_BRAKE_FL] = {125},
+  [BS_BRAKE_FR] = {126}, [BS_BRAKE_RL] = {127}, [BS_BRAKE_RR] = {128},
+  [BS_NAV_DIST] = {7}, [BS_NAV_MIN] = {8}, [BS_NAV_PCT] = {9}, [BS_NAV_DELAY] = {10},
+  [BS_VOLUME] = {21}, [BS_TRACK_LEN] = {19}, [BS_TRACK_AT] = {20}, [BS_BRIGHTNESS] = {24},
+};
+
 int bt_stat_find(const char *key) {
   for (int i = 0; i < BS_COUNT; i++)
     if (!strcmp(bt_stats[i].key, key)) return i;

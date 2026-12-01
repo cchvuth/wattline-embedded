@@ -51,6 +51,8 @@ enum {
   BS_COUNT
 };
 extern const bt_stat_t bt_stats[BS_COUNT];
+// The Commander fields each stat is made from (0 ends a list): what the grid subscribes to for it.
+extern const uint8_t bt_stat_fields[BS_COUNT][5];
 
 // A stat by its key (the grid's saved layout), -1 none.
 int bt_stat_find(const char *key);

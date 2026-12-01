@@ -19,6 +19,19 @@ static void post_at(int op, int a, int b, char gear, int64_t at) {
 }
 static void post(int op, int a, int b, char gear) { post_at(op, a, b, gear, 0); }
 
+// The Bluetooth grid's fields: to the session when they change (it subscribes to them alone at the full level)
+void cmdr_hook_fields(const uint8_t *f, size_t n) {
+  static uint8_t sent[160];
+  static size_t sent_n = (size_t)-1;
+  if (n > sizeof sent) n = sizeof sent;
+  if (n == sent_n && !memcmp(f, sent, n)) return;
+  ble_msg m = {.op = BLE_FIELDS, .n = n};
+  memcpy(m.data, f, n);
+  if (B && ble_post(B, &m)) { log_msg("bluetooth: the grid's fields not queued"); return; }
+  memcpy(sent, f, n);
+  sent_n = n;
+}
+
 bool cmdr_hook_start(const conf_t *cf, int wifi_first) {
   cmdr_cfg cfg = cmdr_cfg_default;
   cfg.wifi_first = wifi_first;

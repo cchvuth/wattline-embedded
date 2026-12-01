@@ -36,12 +36,10 @@ static struct {
   int adapter, advertising, has, echo_flag;  // echo_flag -1: none, 0: refuse flag 1
   int approved;                              // SendUUID says 0, else 4
   int wrong_type_for;                        // reply to this request type with a wrong type
-  int refuse_all;                            // refuse a subscription to every field (status 1)
   // seen
   int scans, connects, disconnects, notifies, writes, types[256], last_dev_type;
   uint8_t last_req[CMDR_MSG_MAX];
   size_t last_req_n, last_sub_fields;
-  int sub_all;                               // subscriptions to every field asked
   char last_pin[CMDR_ADDR_MAX];
   int scan_had_pin;
   // device state
@@ -141,12 +139,8 @@ static int f_rpc(void *x, int chr, const uint8_t *w, size_t wn, uint8_t *r, size
   assert(pb_get_u(dev.last_req, wn, 1, &t) && t < 256);
   dev.types[t]++;
   if (t == 124 && pb_get_b(dev.last_req, wn, 135, &b, &bn) && pb_get_b(b, bn, 13, &v, &vn)) dev.last_sub_fields = vn;
-  uint64_t all = 0;
-  int is_all = t == 124 && pb_get_b(dev.last_req, wn, 135, &b, &bn) && pb_get_u(b, bn, 1, &all) && all;
-  if (is_all) dev.sub_all++, dev.last_sub_fields = 0;
   uint8_t body[32];
   size_t n = 0;
-  if (is_all && dev.refuse_all) body[n++] = 0x08, body[n++] = 1;
   if (t == 32 && !dev.approved) body[n++] = 0x08, body[n++] = 4;
   pb_u(&o, 1, (int)t == dev.wrong_type_for ? t + 7 : t + 1);
   if (t == 82) {
@@ -209,14 +203,15 @@ int main(void) {
   CHECK(nsaid == 2 && said[0] == CS_SCANNING && said[1] == CS_LINKING);   // said before the scan and the connect block
   CHECK(dev.last_dev_type == 1 && !dev.scan_had_pin);
   CHECK(dev.types[32] == 1 && dev.types[124] == 1 && dev.types[48] == 1 && dev.types[82] == 1);
-  CHECK(dev.sub_all == 1 && dev.last_sub_fields == 0 && dev.notifies == 1);   // on Bluetooth alone every field at once
+  CHECK(dev.last_sub_fields == 65 && dev.notifies == 1);   // the packed field list: 49 one-byte numbers, 8 two-byte
   CHECK(!strcmp(c.car_link, "car link connected, infotainment ok, paired"));
-  {   // a Commander that refuses every field at once: the field list instead (49 one-byte numbers, 8 two-byte)
-    cmdr_t f;
-    fresh(&f, 0);
-    dev.refuse_all = 1;
-    cmdr_connect(&f, now);
-    CHECK(f.state == CS_READY && f.level == CMDR_FULL && dev.sub_all == 1 && dev.types[124] == 2 && dev.last_sub_fields == 65);
+  {   // the Bluetooth grid's fields: subscribed alone at once (speed and the gear: two bytes), the full list again without
+    cmdr_fields(&c, (const uint8_t[]){61, 66}, 2, now);
+    CHECK(c.state == CS_READY && dev.types[124] == 2 && dev.last_sub_fields == 2);
+    cmdr_fields(&c, (const uint8_t[]){61, 66}, 2, now);   // the same: nothing sent
+    CHECK(dev.types[124] == 2);
+    cmdr_fields(&c, NULL, 0, now);
+    CHECK(dev.types[124] == 3 && dev.last_sub_fields == 65);
     fresh(&c, 0);
     cmdr_connect(&c, now);
   }
@@ -427,7 +422,7 @@ int main(void) {
   run(&c, 9950);
   CHECK(c.level == CMDR_LEAN);
   run(&c, 50);
-  CHECK(c.level == CMDR_FULL && dev.sub_all >= 1 && dev.last_sub_fields == 0 && dev.connects == 2);
+  CHECK(c.level == CMDR_FULL && dev.last_sub_fields == 65 && dev.connects == 2);
   // WiFi back: fewer fields only by dialling again.
   cmdr_wifi(&c, 1, 0, now);
   run(&c, 3000);

@@ -83,6 +83,10 @@ enum { DASH_VIEW_DASH, DASH_VIEW_CAR_PANEL, DASH_VIEW_SETTINGS, DASH_VIEW_NETWOR
  * decoded video is drawn; project_region() gives its pixel rect so the video layer can blit straight to the framebuffer. */
 void dash_ui_project_region(int *x, int *y, int *w, int *h);
 void dash_ui_show(int view); /* also opened and closed by touch */
+/* The Commander fields the Bluetooth grid shows now (its page, and a trip's while one is counting), sorted, into [out];
+ * 0 when the grid is not shown (the session's own lists then). */
+int dash_ui_bt_fields(uint8_t *out, int cap);
+lv_obj_t *dash_ui_grid(void); /* the grid's layer (the shots look in it: the dash stays under it) */
 extern const char *dash_ui_pj_marker; /* "/run/dash-project": an AA session is up (aa serve raises it) */
 extern const char *dash_ui_aa_cert;   /* "/etc/wattline/aa.crt": the AA button only with a head-unit certificate */
 extern const char *dash_ui_aa_up;     /* "/run/dash-aa": Android Auto is on (dash-aa start raises it) */

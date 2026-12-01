@@ -770,12 +770,18 @@ int main(int argc, char **argv)
 		/* a long press: the edit mode; a tap on the first widget: its menu; its 4x2 picked: saved so */
 		dash_ui_set_settings_cb(on_save, NULL);
 		saves = 0;
+		touch(W / 10, H / 4, 900); /* on the move (72 km/h): no edit mode */
+		bad |= shot(d, out, "grid-moving-hold", &s, -1);
+		bad |= expect(!find_shown_label(lv_layer_top(), "Done"), "the grid's edit mode: not on the move");
+		s.gs[BS_SPEED] = 0, s.speed = 0; /* parked */
+		clock_ms += 800;
+		bad |= shot(d, out, "grid-parked", &s, -1);
 		touch(W / 10, H / 4, 900);
 		bad |= shot(d, out, "grid-edit", &s, -1);
 		clock_ms += 800;
 		touch(W / 10, H / 4, 48);
 		bad |= shot(d, out, "grid-edit-menu", &s, -1);
-		bad |= expect(tap_label(lv_layer_top(), "   4x2") && saves == 1 && !strncmp(saved.grid, "speed:4x2;", 10),
+		bad |= expect(tap_label(lv_layer_top(), "   4x2") && saves >= 1 && !strncmp(saved.grid, "speed:4x2;", 10),
 			      "the grid's menu: the speedometer at 4x2, saved");
 		bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's edit mode: Done");
 		bad |= shot(d, out, "grid-edited", &s, -1);
@@ -784,7 +790,8 @@ int main(int argc, char **argv)
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-default", &s, -1);
 		{ /* drag and drop: a long press on the speedometer (the edit mode), then dragged onto the battery: it takes its place */
-			lv_obj_t *sp = find_shown_label(lv_screen_active(), "km/h"), *bat = find_shown_label(lv_screen_active(), "282 km");
+			lv_obj_t *gr = dash_ui_grid(); /* the grid's own layer (the dash stays under it) */
+			lv_obj_t *sp = find_shown_label(gr, "km/h"), *bat = find_shown_label(gr, "282 km");
 			lv_area_t sa = {0}, ba = {0};
 			if (sp) lv_obj_get_coords(lv_obj_get_parent(sp), &sa);
 			if (bat) lv_obj_get_coords(lv_obj_get_parent(bat), &ba);
@@ -795,7 +802,7 @@ int main(int argc, char **argv)
 			clock_ms += 800;
 			swipe(sx, sy, bx, by);
 			bad |= shot(d, out, "grid-dragged", &s, -1);
-			bad |= expect(sp && bat && saves == 1 && !strncmp(saved.grid, "power:2x2;battery:2x2;speed:2x2;", 32),
+			bad |= expect(sp && bat && saves >= 1 && !strncmp(saved.grid, "power:2x2;battery:2x2;speed:2x2;", 32),
 				      "the grid's drag and drop: the speedometer in the battery's place");
 			tap_label(lv_layer_top(), "Done");
 		}

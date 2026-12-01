@@ -491,6 +491,7 @@ static gboolean request(gpointer u) {
     reply(b, m);
     break;
   case BLE_WIFI_FIRST: cmdr_wifi_first(c, m->a, now); break;
+  case BLE_FIELDS: cmdr_fields(c, m->data, m->n, now); break;
   case BLE_STOP: cmdr_pause(c, now), g_main_loop_quit(b->loop); break;
   }
   publish(b);

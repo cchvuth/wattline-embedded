@@ -184,19 +184,19 @@ static int subscribe(cmdr_t *c, int level, int64_t now) {
     return 0;
   }
   int e;
-  c->sub_status = 1;
-  if (level == CMDR_FULL) {   // on Bluetooth alone every field the Commander has (the grid shows them), as its own app asks
-    n = cmdr_subscribe_all(m);
-    if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
-  }
-  if (c->sub_status) {   // refused, or the lean list: the fields by name
-    n = level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields)
+  int grid = level == CMDR_FULL && c->grid_n;   // the Bluetooth grid shows: only what it shows
+  n = grid ? cmdr_subscribe(m, c->grid_fields, c->grid_n)
+      : level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields)
                            : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields);
-    if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
-  }
+  if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
   if (c->sub_status) {   // a Commander that refuses the newer fields: the rest without them
-    n = level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields - CMDR_LEAN_NEWER)
-                           : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields - CMDR_NEWER);
+    uint8_t old[sizeof c->grid_fields];
+    size_t k = 0;
+    for (size_t i = 0; grid && i < c->grid_n; i++)   // (the grid's: those under the first newer one, 130)
+      if (c->grid_fields[i] < 130) old[k++] = c->grid_fields[i];
+    n = grid ? cmdr_subscribe(m, old, k)
+        : level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields - CMDR_LEAN_NEWER)
+                             : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields - CMDR_NEWER);
     if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
   }
   c->push_info = level == CMDR_FULL ? "subscribed" : "subscribed to the route and recirculation only";
@@ -492,6 +492,15 @@ void cmdr_wifi(cmdr_t *c, int live, int trying, int64_t now) {
   c->back_at = -1;
   c->buttons_at = now + (c->cfg.wifi_first ? c->cfg.rejoin_ms : c->cfg.buttons_ms);
   c->data_at = now + c->cfg.rejoin_ms;
+}
+
+// The grid's fields: kept, and a full session subscribed again when they changed (a page turned, a widget added)
+void cmdr_fields(cmdr_t *c, const uint8_t *f, size_t n, int64_t now) {
+  if (n > sizeof c->grid_fields) n = sizeof c->grid_fields;
+  if (n == c->grid_n && !memcmp(f, c->grid_fields, n)) return;
+  memcpy(c->grid_fields, f, n);
+  c->grid_n = n;
+  if (c->state == CS_READY && c->level == CMDR_FULL && subscribe(c, CMDR_FULL, now)) cmdr_link_lost(c, now);
 }
 
 void cmdr_wifi_first(cmdr_t *c, int on, int64_t now) {

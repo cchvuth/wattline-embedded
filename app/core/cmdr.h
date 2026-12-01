@@ -97,6 +97,9 @@ typedef struct {
   float miles, minutes, arrive_pct;
   uint64_t recirc, massage_l, massage_r;
   unsigned push_count;
+  // The Bluetooth grid's fields (what it shows now), 0 none: at the full level the subscription is these alone.
+  uint8_t grid_fields[160];
+  size_t grid_n;
   // Internal.
   cmdr_cfg cfg;
   cmdr_io io;
@@ -123,7 +126,8 @@ int64_t cmdr_until(const cmdr_t *c);                 // what the icon counts dow
 // WiFi side (main.dart _linksChanged/_stepAside/_btWaitsFor). Call cmdr_wifi
 // whenever the WiFi link's state is known (each tick is fine).
 void cmdr_wifi(cmdr_t *c, int live, int trying, int64_t now);
-void cmdr_wifi_first(cmdr_t *c, int on, int64_t now);   // "Bluetooth waits for WiFi" set (off while AA holds the radio)
+void cmdr_wifi_first(cmdr_t *c, int on, int64_t now);
+void cmdr_fields(cmdr_t *c, const uint8_t *f, size_t n, int64_t now);   // the grid's fields (sorted), n 0: none   // "Bluetooth waits for WiFi" set (off while AA holds the radio)
 // Before each WiFi stream starts: returns how long to wait before the hello.
 int cmdr_step_aside(cmdr_t *c, int64_t now);
 int cmdr_pause(cmdr_t *c, int64_t now);              // 1 if a link was up or on its way
