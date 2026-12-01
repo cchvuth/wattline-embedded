@@ -100,6 +100,9 @@ static void gedge(int i);
 #define GRID_TRACK 0x2EFFFFFFu /* a gauge's and a bar's track: white at 18 %, over the card */
 #define GRID_CARD ((uint32_t)(ST.grid_bg < 0 ? 0 : ST.grid_bg > 30 ? 30 : ST.grid_bg) * 255 / 100 << 24 | 0xFFFFFFu)
 #define GRID_EDGE 0xFF2C2C32u
+/* "on" without glare at night: the accent as a dim tint under light blue words, never a bright fill */
+#define GRID_LIT 0x384EA1FFu     /* a lit button's card: the accent at 22 % over the black */
+#define GRID_LIT_OPT 0x664EA1FFu /* a lit choice, the edit mode's Done: at 40 % */
 /* a button's card: 7 points lighter than the figures' (it reads as a thing to press), whatever their setting */
 #define GRID_CTL ((uint32_t)((ST.grid_bg < 0 ? 0 : ST.grid_bg > 30 ? 30 : ST.grid_bg) + 7) * 255 / 100 << 24 | 0xFFFFFFu)
 
@@ -1053,18 +1056,19 @@ static void gw_set(int i, const dash_state_t *s)
 		gbar_set(gv[i].bar, isnan(v) ? NAN : v, 1, col, flow(st));
 		break;
 	}
-	case GW_ACT: { /* lit as the car is (the light blue of the dash's chips, dark words); its press out: the accent edge */
+	case GW_ACT: { /* lit as the car is: a dim blue tint, light blue words (no bright fill: the night); its press out: the
+	               * accent edge */
 		const cmdr_car_act *a = &cmdr_car_acts[g->arg[0]];
 		int r = gv[i].rule;
 		gv[i].pend = s->press_pending >= ACT_COUNT + a->first && s->press_pending < ACT_COUNT + a->first + a->n;
 		bool opts = gv[i].t[2] != NULL, lit = !opts && act_lit(r, g->arg[0], -1, s);
-		if (!drag_on || drag_i != i) fill(gv[i].card, lit ? LIT : GRID_CTL);
-		if (gv[i].t[0]) text_color(gv[i].t[0], lit ? (z.w == 1 ? BLACK : 0x99000000u) : z.w == 1 ? WHITE : W54);
-		if (gv[i].t[1]) text_color(gv[i].t[1], lit ? BLACK : WHITE);
+		if (!drag_on || drag_i != i) fill(gv[i].card, lit ? GRID_LIT : GRID_CTL);
+		if (gv[i].t[0]) text_color(gv[i].t[0], lit ? (z.w == 1 ? LIT : 0x999CD3FFu) : z.w == 1 ? WHITE : W54);
+		if (gv[i].t[1]) text_color(gv[i].t[1], lit ? LIT : WHITE);
 		for (int j = 0; opts && j < 4 && gv[i].t[2 + j]; j++) {
 			bool on = act_lit(r, g->arg[0], j, s);
-			fill(gv[i].t[2 + j], on ? LIT : 0xFF2A2A30u);
-			text_color(lv_obj_get_child(gv[i].t[2 + j], 0), on ? BLACK : WHITE);
+			fill(gv[i].t[2 + j], on ? GRID_LIT_OPT : 0xFF2A2A30u);
+			text_color(lv_obj_get_child(gv[i].t[2 + j], 0), on ? LIT : WHITE);
 		}
 		break;
 	}
@@ -1824,11 +1828,11 @@ static void grid_toolbar(bool on)
 		for (int k = 0; k < 5; k++) {
 			lv_obj_t *b = box(grid_bar);
 			place(b, k * (bw + gap), 0, bw, bh);
-			fill(b, k == 4 ? ACCENT : M3_DIALOG);
+			fill(b, k == 4 ? GRID_LIT_OPT : M3_DIALOG);
 			lv_obj_set_style_radius(b, ri(bh / 2), 0);
 			pressed_look(b, 0x40FFFFFF);
 			tappable(b, cb[k], 0, 0);
-			lv_obj_t *l = label(b, gf_min(MEDIUM, 0.13f, 16), k == 4 ? BLACK : M3_ON_SURFACE);
+			lv_obj_t *l = label(b, gf_min(MEDIUM, 0.13f, 16), k == 4 ? LIT : M3_ON_SURFACE);
 			lv_label_set_text(l, word[k]);
 			lv_obj_center(l);
 		}
