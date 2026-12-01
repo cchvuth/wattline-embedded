@@ -248,5 +248,6 @@ void bridge_fill(dash_state_t *s, const car_t *c, const link_t *l, const bt_view
 
   // The Bluetooth grid's figures and text (docs/GRID.md)
   bt_stats_eval(c, s->gs);
+  _Static_assert(DS_TXT == CMDR_TXT && sizeof s->gtxt[0] == CMDR_TXT_LEN, "the grid's text: one per Commander field");
   for (int t = 0; t < DS_TXT; t++) text(s->gtxt[t], sizeof s->gtxt[t], bt->txt[t]);
 }

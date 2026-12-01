@@ -184,6 +184,17 @@ static lv_obj_t *find_label(lv_obj_t *o, const char *text)
 	}
 	return NULL;
 }
+/* The first label showing [text] that is on screen (not under a hidden parent: the dash under the grid), or NULL. */
+static lv_obj_t *find_shown_label(lv_obj_t *o, const char *text)
+{
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+		lv_obj_t *c = lv_obj_get_child(o, i), *f;
+		if (lv_obj_is_hidden(c)) continue;
+		if (lv_obj_check_type(c, &lv_label_class) && !strcmp(lv_label_get_text(c), text)) return c;
+		if ((f = find_shown_label(c, text))) return f;
+	}
+	return NULL;
+}
 /* The first chip (the left side's) showing [icon], or NULL. */
 static lv_obj_t *chip_with(lv_obj_t *o, const lv_image_dsc_t *icon)
 {
@@ -772,6 +783,22 @@ int main(int argc, char **argv)
 		st.grid[0] = 0;
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-default", &s, -1);
+		{ /* drag and drop: a long press on the speedometer (the edit mode), then dragged onto the battery: it takes its place */
+			lv_obj_t *sp = find_shown_label(lv_screen_active(), "km/h"), *bat = find_shown_label(lv_screen_active(), "282 km");
+			lv_area_t sa = {0}, ba = {0};
+			if (sp) lv_obj_get_coords(lv_obj_get_parent(sp), &sa);
+			if (bat) lv_obj_get_coords(lv_obj_get_parent(bat), &ba);
+			int sx = (sa.x1 + sa.x2) / 2, sy = (sa.y1 + sa.y2) / 2, bx = (ba.x1 + ba.x2) / 2, by = (ba.y1 + ba.y2) / 2;
+			saves = 0;
+			clock_ms += 800;
+			touch(sx, sy, 900);
+			clock_ms += 800;
+			swipe(sx, sy, bx, by);
+			bad |= shot(d, out, "grid-dragged", &s, -1);
+			bad |= expect(sp && bat && saves == 1 && !strncmp(saved.grid, "power:2x2;battery:2x2;speed:2x2;", 32),
+				      "the grid's drag and drop: the speedometer in the battery's place");
+			tap_label(lv_layer_top(), "Done");
+		}
 		dash_ui_set_settings_cb(NULL, NULL);
 		lv_indev_delete(gf);
 		finger = NULL;

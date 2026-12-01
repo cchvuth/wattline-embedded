@@ -158,7 +158,7 @@ typedef struct {
 
 	/* The Bluetooth grid (docs/GRID.md): every core/bt_stats.h figure (NAN: none) and the push's text ("" none). */
 	float gs[BS_COUNT];
-	char gtxt[DS_TXT][64];
+	char gtxt[DS_TXT][96];          /* (core/cmdr_msg.h's CMDR_TXT_LEN: its UTF-8 cut kept) */
 } dash_state_t;
 
 void dash_state_blank(dash_state_t *s); /* everything unknown, nothing lit */
