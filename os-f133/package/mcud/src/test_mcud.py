@@ -317,29 +317,38 @@ def bt_session(p, m, sock, run_d):
             os.read(r, 1)
             return pid
         os.kill(on, signal.SIGKILL); os.waitpid(on, 0)
-    mcu.pump(0.3)
-    open(os.path.join(run_d, 'dash-aa'), 'w').close()
-    assert sent(0.8) == [CA], 'Android Auto up: Bluetooth not on'
-    s = session(True)
-    assert sent(0.5) == [], 'Bluetooth off before the session settled'
-    assert sent(1.5) == [CB], 'a session up: Bluetooth not off (calls would come to the screen)'
-    time.sleep(3.2)                      # a session long past the drop
-    session(s)
-    assert sent(0.8) == [CA], 'the session ended: Bluetooth not back on'
-    s = session(True)
-    assert sent(2.0) == [CB], 'the next session: Bluetooth not off'
-    session(s)                           # ... ended at once: the phone may have needed it
-    assert sent(0.8) == [CA], 'the session ended soon after the drop: Bluetooth not on'
-    s = session(True)
-    assert sent(2.0) == [], 'kept on: Bluetooth off again for the next session'
-    session(s)
-    os.unlink(os.path.join(run_d, 'dash-aa'))
-    assert sent(1.5) == [CB], 'Android Auto off: Bluetooth not off'
-    open(os.path.join(run_d, 'dash-aa'), 'w').close()
-    assert sent(0.8) == [CA]
-    s = session(True)
-    assert sent(2.0) == [CB], 'Android Auto on again: the keep not cleared'
-    session(s)
+    kids = []                            # (a failed check: no child left holding the lock)
+    def held():
+        pid = session(True); kids.append(pid); return pid
+    def ended(pid):
+        session(pid); kids.remove(pid)
+    try:
+        mcu.pump(0.3)
+        open(os.path.join(run_d, 'dash-aa'), 'w').close()
+        assert sent(0.8) == [CA], 'Android Auto up: Bluetooth not on'
+        s = held()
+        assert sent(0.5) == [], 'Bluetooth off before the session settled'
+        assert sent(1.5) == [CB], 'a session up: Bluetooth not off (calls would come to the screen)'
+        time.sleep(3.2)                      # a session long past the drop
+        ended(s)
+        assert sent(0.8) == [CA], 'the session ended: Bluetooth not back on'
+        s = held()
+        assert sent(2.5) == [CB], 'the next session: Bluetooth not off'
+        ended(s)                           # ... ended at once: the phone may have needed it
+        assert sent(0.8) == [CA], 'the session ended soon after the drop: Bluetooth not on'
+        s = held()
+        assert sent(2.5) == [], 'kept on: Bluetooth off again for the next session'
+        ended(s)
+        os.unlink(os.path.join(run_d, 'dash-aa'))
+        assert sent(1.5) == [CB], 'Android Auto off: Bluetooth not off'
+        open(os.path.join(run_d, 'dash-aa'), 'w').close()
+        assert sent(0.8) == [CA]
+        s = held()
+        assert sent(2.5) == [CB], 'Android Auto on again: the keep not cleared'
+        ended(s)
+    finally:
+        for k in kids:
+            os.kill(k, signal.SIGKILL); os.waitpid(k, 0)
     p.terminate(); p.wait(3)
     print('mcud Bluetooth off for a session: ok')
 

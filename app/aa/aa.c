@@ -321,17 +321,19 @@ static rgn_t rg = {PJ_RGN_X, PJ_RGN_Y, PJ_RGN_W, PJ_RGN_H};
 static int rgn_ok(rgn_t r)
 {
 	return r.x >= 0 && r.y >= 0 && r.w >= 320 && r.h >= 240 && r.w <= 1280 && r.h <= 720 && r.w % 4 == 0 && r.h % 4 == 0 &&
-	       r.y % 2 == 0 && r.x + r.w <= PJ_PANEL_W && r.y + r.h <= PJ_PANEL_H &&
+	       r.y % 2 == 0 && r.x <= PJ_PANEL_W - r.w && r.y <= PJ_PANEL_H - r.h && /* (no sum: a huge X would overflow) */
 	       (!(PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H) || (r.y == 0 && r.h == PJ_PANEL_H));
 }
+static int rg_widget;    // this session's region is the dash's widget's (the marker says so, even at the build's place)
 static rgn_t rgn_read(const char *path)   // the dash's region, else the build's
 {
 	rgn_t r = {PJ_RGN_X, PJ_RGN_Y, PJ_RGN_W, PJ_RGN_H}, f;
+	rg_widget = 0;
 	FILE *fp = fopen(path, "r");
 	if (!fp) return r;
 	int n = fscanf(fp, "%d %d %d %d", &f.x, &f.y, &f.w, &f.h);
 	fclose(fp);
-	if (n == 4 && rgn_ok(f)) return f;
+	if (n == 4 && rgn_ok(f)) { rg_widget = 1; return f; }
 	fprintf(stderr, "aa: %s: not a region the picture can take: the split's\n", path);
 	return r;
 }
@@ -341,7 +343,7 @@ static void marker_up(void)
 {
 	FILE *mk = fopen("/run/dash-project.new", "w");
 	if (mk) {
-		if (rg.x != PJ_RGN_X || rg.y != PJ_RGN_Y || rg.w != PJ_RGN_W || rg.h != PJ_RGN_H) fprintf(mk, "%d %d %d %d\n", rg.x, rg.y, rg.w, rg.h);
+		if (rg_widget) fprintf(mk, "%d %d %d %d\n", rg.x, rg.y, rg.w, rg.h);
 		if (fclose(mk) || rename("/run/dash-project.new", "/run/dash-project")) unlink("/run/dash-project.new");
 	}
 	if (access("/run/dash-project", F_OK)) close(open("/run/dash-project", O_CREAT | O_WRONLY | O_CLOEXEC, 0644));   /* (the split's, then) */
@@ -358,6 +360,8 @@ static aa_video_t video_720(rgn_t r)
 // is even) as the decoder takes its window (332 on the Dash, 452 on the F133); a taller shape: 480 high, narrower
 static aa_video_t video_480(rgn_t r)
 {
+	if (r.w <= 800 && r.h <= 480) /* (it fits the frame: the decoder shows its middle unscaled, the region's own size) */
+		return (aa_video_t){AA_RES_480p, 800, 480, r.w, r.h, 110, AA_FPS_30};
 	int uw = 800, uh = ((800 * r.h + r.w - 1) / r.w + 3) & ~3;
 	if (uh > 480) uh = 480, uw = (480 * r.w / r.h) & ~3;
 	return (aa_video_t){AA_RES_480p, 800, 480, uw, uh, 110, AA_FPS_30};
@@ -1713,8 +1717,9 @@ static void profile_method(GDBusConnection *conn, const char *sender, const char
 			fprintf(stderr, "aa: %s on %s: to %s\n", dev, extras[x].name, extras[x].sock);
 			if (hand_fd(fd, extras[x].sock) && extras[x].dial) extra_retry(x, dev);
 		} else if (!strcmp(path, HFP_PATH)) {
-			if (hfp_dropped) {   /* a session's picture up: its calls are not for us (hfp_watch) */
-				fprintf(stderr, "aa: phone %s HFP refused: a session is up\n", dev);
+			if (hfp_dropped) {   /* a session's picture up: its calls are not for us (hfp_watch); (acked above: closed) */
+				static int said;
+				if (!said++) fprintf(stderr, "aa: phone %s HFP refused: a session is up\n", dev);
 				close(fd);
 				return;
 			}
@@ -1722,6 +1727,7 @@ static void profile_method(GDBusConnection *conn, const char *sender, const char
 			fprintf(stderr, "aa: phone %s connected HFP; establishing SLC\n", dev);
 			pid_t c = fork();
 			if (c == 0) { close_inherited(fd); hfp_handle(fd); _exit(0); }
+			if (c < 0) { close(fd); return; }
 			int k = 0;   /* kept here too, to shut it when a session comes */
 			while (k < HFP_KEPT && hfp_fd[k] >= 0) k++;
 			if (k < HFP_KEPT) hfp_fd[k] = fd;

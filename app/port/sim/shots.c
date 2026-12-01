@@ -810,6 +810,19 @@ int main(int argc, char **argv)
 			st.grid[0] = 0;
 			dash_ui_settings(&st);
 		}
+		{ /* the states in colour: a low tyre (red warning, amber figure), a door open (amber), the battery low, over
+		   * the limit, 12 hours (the clock and the arrival) */
+			dash_state_t w = s;
+			w.gs[BS_TYRE_RL] = 2.1f, w.gs[BS_DOOR_FL] = 1, w.gs[BS_TRUNK] = 1, w.gs[BS_SOC] = 9, w.gs[BS_SPEED] = 81, w.speed = 81;
+			w.gs[BS_SPEED_LIMIT] = 70;
+			dash_settings_t s12 = st;
+			s12.hour12 = true;
+			snprintf(s12.grid, sizeof s12.grid, "%s", "warn:2x1;tyres:1x1;clock:1x1;speed:2x2;battery:2x2;warn:4x2;nav:4x1;stat:2x1:stator_f");
+			w.gs[BS_STATOR_F] = -12;
+			dash_ui_settings(&s12);
+			bad |= shot(d, out, "grid-states", &w, -1);
+			dash_ui_settings(&st);
+		}
 		st.grid_bg = 20; /* the cards lighter (the settings' Widget background) */
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-bg-20", &s, -1);
@@ -839,7 +852,7 @@ int main(int argc, char **argv)
 			snprintf(crt, sizeof crt, "%s/.aa.crt", out), snprintf(up, sizeof up, "%s/.dash-aa", out);
 			snprintf(rgn, sizeof rgn, "%s/.dash-pj-region", out), snprintf(mk, sizeof mk, "%s/.dash-project", out);
 			fclose(fopen(crt, "w")), remove(up), remove(mk), remove(rgn);
-			const char *was_crt = dash_ui_aa_cert, *was_up = dash_ui_aa_up, *was_mk = dash_ui_pj_marker;
+			const char *was_crt = dash_ui_aa_cert, *was_up = dash_ui_aa_up, *was_mk = dash_ui_pj_marker, *was_rgn = dash_ui_pj_region;
 			dash_ui_aa_cert = crt, dash_ui_aa_up = up, dash_ui_pj_marker = mk, dash_ui_pj_region = rgn;
 #if PJ_RGN_Y == 0 && PJ_RGN_H == PJ_PANEL_H
 			snprintf(st.grid, sizeof st.grid, "speed:2x2;proj:8x4;battery:2x2");
@@ -911,7 +924,7 @@ int main(int argc, char **argv)
 				bad |= expect(aa_starts == 1, "the edit mode done: no second start");
 			}
 			remove(up), remove(crt), remove(rgn);
-			dash_ui_aa_cert = was_crt, dash_ui_aa_up = was_up, dash_ui_pj_marker = was_mk;
+			dash_ui_aa_cert = was_crt, dash_ui_aa_up = was_up, dash_ui_pj_marker = was_mk, dash_ui_pj_region = was_rgn;
 		}
 		dash_ui_set_settings_cb(NULL, NULL);
 		lv_indev_delete(gf);

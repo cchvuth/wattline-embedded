@@ -180,6 +180,7 @@ static int session_live(void)
 }
 static int64_t live_since = -1, dropped_at = -1;   // the session's start as seen; Bluetooth off for it then (-1 not)
 static int bt_keep;                                  // a session ended soon after that: on through the next ones
+static int dropping;                                 // bt_wanted's 0 is for a session's picture (not for no session)
 
 // A session on or starting, which the MCU's Bluetooth is for, but not past the start of its picture (see the top)
 static int bt_wanted(int64_t now)
@@ -187,6 +188,7 @@ static int bt_wanted(int64_t now)
 	const char *run = env_or("MCUD_RUN", "/run");
 	int on = there(run, "dash-aa") || there(run, "dash-aa.starting") ||
 		 (now - started < atoi(env_or("MCUD_AA_KEPT_MS", "120000")) && there(env_or("MCUD_DATA", "/data"), "aa-on"));
+	dropping = 0;
 	if (!on) { bt_keep = 0, live_since = dropped_at = -1; return 0; }
 	if (!session_live()) {
 		if (dropped_at >= 0 && now - dropped_at < atoi(env_or("MCUD_KEEP_MS", "60000")) && !bt_keep)
@@ -197,7 +199,7 @@ static int bt_wanted(int64_t now)
 	}
 	if (live_since < 0) live_since = now;
 	if (bt_keep || now - live_since < atoi(env_or("MCUD_DROP_MS", "10000"))) return 1;
-	if (dropped_at < 0) dropped_at = now;
+	dropping = 1; // (dropped_at: when AT#CB goes out, bt_watch)
 	return 0;
 }
 
@@ -214,11 +216,12 @@ static void bt_watch(int64_t now)
 	int want = bt_wanted(now);
 	if (want) bt_off_since = -1;
 	if (want == bt) return;
-	if (!want && bt >= 0) {   // (at mcud's start: off at once)
+	if (!want && bt >= 0 && !dropping) {   // (at mcud's start, or for a picture: off at once)
 		if (bt_off_since < 0) bt_off_since = now;
 		if (now - bt_off_since < atoi(env_or("MCUD_AA_GRACE_MS", "5000"))) return;
 	}
 	bt = want;
+	if (!want && dropping) dropped_at = now; /* (the keep window from Bluetooth really off) */
 	send_frame(F_AT, want ? "AT#CA\r\n" : "AT#CB\r\n", 7);
 	if (!want) no_phone();
 	logf_(want ? "Bluetooth on (AT#CA): a session on or starting" : dropped_at >= 0 ?

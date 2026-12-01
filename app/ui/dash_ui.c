@@ -1290,7 +1290,7 @@ void dash_ui_init(lv_obj_t *scr)
 {
 	unlink(PJ_VISIBLE); /* a restarted UI starts on the dash, so no touches go to a phone until it shows the picture */
 	unlink(dash_ui_pj_region);  /* nor a grid widget's region of the UI before */
-	unlink(PJ_GLOW);    /* (and no glow of the UI before this one stays on the picture) */
+	unlink(PJ_GLOW), unlink(PJ_GLOW_R); /* (and no glow of the UI before this one stays on the picture) */
 	lv_display_t *disp = lv_obj_get_display(scr);
 	G.W = lv_display_get_horizontal_resolution(disp);
 	G.H = lv_display_get_vertical_resolution(disp);

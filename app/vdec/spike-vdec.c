@@ -877,7 +877,7 @@ static void fb_open(void)
 	fb_mem = mmap(NULL, fb_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
 	if (fb_mem == MAP_FAILED) die("mmap fb: %s", strerror(errno));
 #if VDEC_F133
-	if (rgn_x + rgn_w > (int)v.yres || rgn_y + rgn_h > (int)v.xres || (long)v.yres * fb_line > fb_len || v.xres * 4L > fb_line)
+	if (rgn_x > (int)v.yres - rgn_w || rgn_y > (int)v.xres - rgn_h || (long)v.yres * fb_line > fb_len || v.xres * 4L > fb_line)
 		die("--region %d %d %d %d: off the %ux%u landscape canvas", rgn_x, rgn_y, rgn_w, rgn_h, v.yres, v.xres);
 	fb_rgn = fb_mem + (size_t)rgn_x * fb_line + (size_t)(v.xres - rgn_y - rgn_h) * 4;   /* (band_show and scale_band write there) */
 	fprintf(stderr, "spike-vdec: /dev/fb0 %ux%u %ubpp line=%ld, region %d %d %d %d\n", v.xres, v.yres, v.bits_per_pixel, fb_line,
@@ -979,7 +979,7 @@ static void dec_setup(dec_t *D, int show_each)
 		if (!D->cached) D->fb_cram = malloc((size_t)D->stride * D->ah * 3 / 2);
 		if ((!scale_fused() && !fb_scaled) || (!D->cached && !D->fb_cram)) die("out of memory (fb buffers)");
 #else
-		if ((long)(rgn_x + rgn_w) * fb_line > fb_len || RGN_H * 4L > fb_line) die("the region is off /dev/fb0");   /* band_show writes there */
+		if (((long)rgn_x + rgn_w) * fb_line > fb_len || RGN_H * 4L > fb_line) die("the region is off /dev/fb0");   /* band_show writes there */
 		fb_scaled = realloc(fb_scaled, (size_t)rgn_w * RGN_H * 3 / 2);   /* the region, not the source size */
 		if (!D->cached) D->fb_cram = malloc((size_t)D->stride * D->ah * 3 / 2);
 		if (!fb_scaled || (!D->cached && !D->fb_cram)) die("out of memory (fb buffers)");
@@ -1056,9 +1056,9 @@ static void fb_show(dec_t *D)
 		/* up to 4s (the phone centres it in even margins), as the F133 receiver's AA_LOW_UH: 800 -> 452 there */
 		int sw = crop_w, sh = (int)(((int64_t)crop_w * rgn_h + rgn_w - 1) / rgn_w + 3) & ~3;
 #else
-		int sw = crop_w, sh = (int)(((int64_t)crop_w * RGN_H + rgn_w - 1) / rgn_w + 1) & ~1;   /* up to even: 800 -> 332, aa.c's UI area */
+		int sw = crop_w, sh = (int)(((int64_t)crop_w * RGN_H + rgn_w - 1) / rgn_w + 3) & ~3;   /* up to 4s: 800 -> 332, aa.c's UI area */
 #endif
-		if (sh > crop_h) sh = crop_h & ~1, sw = (int)((int64_t)crop_h * rgn_w / rgn_h) & ~1;   /* a wider frame: its middle columns */
+		if (sh > crop_h) sh = crop_h & ~1, sw = (int)((int64_t)crop_h * rgn_w / rgn_h) & ~3;   /* a taller shape: its middle columns (aa.c's) */
 		if (sw > crop_w) sw = crop_w & ~1;   /* (sh's rounding up can ask for a little more than the frame has) */
 		if (sw < 2 || sh < 2) { D->last_ci = -1; return; }
 		int sx = (crop_x + (crop_w - sw) / 2) & ~1, sy = (crop_y + (crop_h - sh) / 2) & ~1;   /* even: 4:2:0 */
@@ -1542,7 +1542,7 @@ int main(int argc, char **argv)
 #if !VDEC_F133
 		if (argc > 4 && !strcmp(argv[2], "--region")) {
 			rgn_x = atoi(argv[3]), rgn_w = atoi(argv[4]);
-			if (rgn_x < 0 || rgn_w < 16 || rgn_w % 2 || rgn_x + rgn_w > 1920) die("--region %d %d: off the 1920-wide canvas", rgn_x, rgn_w);
+			if (rgn_x < 0 || rgn_w < 16 || rgn_w % 2 || rgn_w > 1920 || rgn_x > 1920 - rgn_w) die("--region %d %d: off the 1920-wide canvas", rgn_x, rgn_w);
 		}
 #endif
 		fb_open();
