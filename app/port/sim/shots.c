@@ -147,11 +147,12 @@ static void swipe(int x0, int y0, int x1, int y1) /* from x0, y0 to x1, y1 in ei
 static int wholes; /* frames asked whole (dash_ui_whole_frame, as a port with the G2D sets it) */
 static __attribute__((unused)) void count_whole(void) { wholes++; }
 static dash_settings_t saved; /* the settings as the UI last handed them over to be saved */
-static int saves, presses, aa_starts;
+static int saves, presses, aa_starts, aa_stops;
 static void on_save(int what, const dash_settings_t *st, void *ctx)
 {
 	if (what == DASH_SETTINGS_SAVE) saved = *st, saves++;
 	if (what == DASH_AA_START) aa_starts++;
+	if (what == DASH_AA_STOP) aa_stops++;
 }
 static int pressed; /* the action last pressed */
 static __attribute__((unused)) void on_press(int action, void *ctx) { presses++, pressed = action; }
@@ -859,6 +860,39 @@ int main(int argc, char **argv)
 			remove(mk);
 			bad |= shot(d, out, "grid-aa-exit", &s, -1);
 			bad |= expect(find_shown_label(dash_ui_grid(), "Ready for your phone") != NULL, "AA's Exit: the widget back");
+			{ /* the edit mode pauses Android Auto (a long press, parked), and Done brings it back once it has stopped; the
+			   * add list grouped */
+				lv_obj_t *sp = find_shown_label(dash_ui_grid(), "km/h");
+				lv_area_t sa = {0};
+				if (sp) lv_obj_get_coords(lv_obj_get_parent(sp), &sa);
+				aa_stops = 0, aa_starts = 0;
+				clock_ms += 800;
+				touch((sa.x1 + sa.x2) / 2, (sa.y1 + sa.y2) / 2, 900);
+				bad |= shot(d, out, "grid-aa-edit", &s, -1);
+				bad |= expect(sp && aa_stops == 1 && find_shown_label(lv_layer_top(), "Done"), "the edit mode: Android Auto stopped");
+				clock_ms += 800;
+				bad |= expect(tap_label(lv_layer_top(), "Add widget"), "the edit mode: Add widget");
+				bad |= shot(d, out, "grid-add-list", &s, -1);
+				bad |= expect(find_shown_label(lv_layer_top(), "Tyres and brakes") && find_shown_label(lv_layer_top(), "Figures…"),
+					      "the add list: its groups' headings and figures");
+				saves = 0;
+				bad |= expect(tap_label(lv_layer_top(), "Clock") && saves >= 1 && strstr(saved.grid, "clock:1x1"), "the add list: a clock added");
+				clock_ms += 800;
+				tap_label(lv_layer_top(), "Add widget");
+				bad |= shot(d, out, "grid-add-list-2", &s, -1);
+				bad |= expect(tap_label(lv_layer_top(), "Figures…"), "the add list: a group's figures");
+				bad |= shot(d, out, "grid-add-figures", &s, -1);
+				saves = 0;
+				bad |= expect(tap_label(lv_layer_top(), "Range") && saves >= 1 && strstr(saved.grid, "stat:2x1:range"),
+					      "the battery's figures: the range added");
+				remove(up); /* the stop gone through */
+				clock_ms += 800;
+				bad |= expect(tap_label(lv_layer_top(), "Done"), "the edit mode: Done");
+				bad |= shot(d, out, "grid-aa-edit-done", &s, -1);
+				bad |= expect(aa_starts == 1, "the edit mode done: Android Auto started again, once");
+				bad |= shot(d, out, "grid-aa-edit-done-2", &s, -1);
+				bad |= expect(aa_starts == 1, "the edit mode done: no second start");
+			}
 			remove(up), remove(crt), remove(rgn);
 			dash_ui_aa_cert = was_crt, dash_ui_aa_up = was_up, dash_ui_pj_marker = was_mk;
 		}

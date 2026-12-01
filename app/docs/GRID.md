@@ -14,8 +14,11 @@ the car's functions.
 - **Pages** swipe left and right, with dots.
 - **Edit mode** (a long press that stays put, parked: not on the move; it ends by itself after a minute): drag a card
   onto another to take its place (onto an empty spot: the page's end; to a screen edge: towards the next page); tap a
-  widget for its menu (size, what it shows, earlier, later, remove); the toolbar adds one from the catalogue (figures and
-  buttons by group, then the specials), opens Car controls or Settings, or brings the default set back. Saved in
+  widget for its menu (size, what it shows, earlier, later, remove); the toolbar adds one from the catalogue, opens Car
+  controls or Settings, or brings the default set back. The catalogue is one panel, its groups side by side (Battery,
+  Energy, Drive, Route, Media, Climate, Driver assist, Body, Tyres and brakes, Car, Car controls): each group's special
+  widgets, then its figures (a panel of their own) and the car's buttons by the car panel's groups. Android Auto or the
+  second projection pauses while the edit mode is on (stopped as it starts) and comes back, the same mode, as it ends. Saved in
   settings.conf (`grid=`), one line; an addition that would not fit that line, or past the last page, is refused.
 - **Look:** cards white at 5 % over the black; each figure as big as its card allows, smaller only when a value would
   not fit; no text under 11 dp.

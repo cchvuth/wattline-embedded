@@ -3025,7 +3025,9 @@ static void run_car_act(lv_obj_t *anchor, int k)
 }
 
 /* A choice in a dialog (SimpleDialog: a title, a row for each, a tap anywhere else closes it): [cb] gets the row picked.
- * The car panel's Execute / Add to home screen, and the button to put an action in place of. */
+ * The car panel's Execute / Add to home screen, and the button to put an action in place of. A word that starts with
+ * LD_HEAD is a group's heading over the rows after it (no press). */
+#define LD_HEAD "\001"
 static lv_obj_t *ld_scrim, *ld_box, *ld_title, *ld_list;
 static void (*ld_cb)(int);
 static void ld_pick(lv_event_t *e)
@@ -3063,29 +3065,35 @@ static void list_dialog(const char *title, int n, const char *const *words, void
 	}
 	lv_label_set_text(ld_title, title);
 	lv_obj_clean(ld_list);
-	float row = PB(48);
+	float row = PB(48), all = 0;
 	for (int k = 0; k < n; k++) {
+		bool head = words[k][0] == LD_HEAD[0];
+		float h = head ? PB(k ? 40 : 28) : row;
 		lv_obj_t *r = box(ld_list);
-		lv_obj_set_size(r, LV_PCT(100), ri(row));
+		lv_obj_set_size(r, LV_PCT(100), ri(h));
+		all += ri(h);
+		lv_obj_t *l = label(r, head ? FS(MEDIUM, 13, UI_S_PANEL) : FS(REGULAR, 16, UI_S_PANEL), head ? M3_PRIMARY : M3_ON_SURFACE);
+		lv_label_set_text(l, words[k] + head);
+		align(l, head ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_LEFT_MID, ri(PB(24)), head ? -ri(PB(6)) : 0);
+		if (head) continue;
 		tappable(r, ld_pick, k, 0);
 		pressed_look(r, 0x1FE6E0E9);
-		lv_obj_t *l = label(r, FS(REGULAR, 16, UI_S_PANEL), M3_ON_SURFACE);
-		lv_label_set_text(l, words[k]);
-		align(l, LV_ALIGN_LEFT_MID, ri(PB(24)), 0);
 	}
 	ld_cb = cb;
 	lv_obj_update_layout(ld_title);
 	float head = lv_obj_get_height(ld_title) + PB(12) + 2 * PB(24), room = G.H - 2 * PB(24) - head;
-	lv_obj_set_height(ld_list, ri(fminf(n * row, room)));
-	lv_obj_set_scrollable(ld_list, n * row > room);
+	lv_obj_set_height(ld_list, ri(fminf(all, room)));
+	lv_obj_set_scrollable(ld_list, all > room);
 	lv_obj_set_height(ld_box, LV_SIZE_CONTENT);
 	lv_obj_center(ld_box);
 	off_picture(ld_box);
 	lv_obj_scroll_to_y(ld_list, 0, LV_ANIM_OFF);
 	show(ld_scrim, true);
 }
+static lv_obj_t *gp_scrim; /* the grid's catalogue picker (grid.c) */
 static void overlays_close(void)
 {
+	if (gp_scrim) show(gp_scrim, false);
 	if (mm_scrim) show(mm_scrim, false);
 	if (cf_scrim) show(cf_scrim, false);
 	if (ld_scrim) show(ld_scrim, false);

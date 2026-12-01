@@ -1076,8 +1076,8 @@ static void grid_rebuild(void)
 			lv_obj_set_gesture_bubble(grid_page[k], true);
 		}
 	}
-	for (int i = 0; i < gw_n; i++)
-		if (gv[i].page >= 0) gw_build(i);
+	for (int i = 0; i < GRID_MAX; i++) /* (each slot's: one past the list, a widget added before the next build, has none) */
+		if (i < gw_n && gv[i].page >= 0) gw_build(i);
 		else gv[i].card = NULL;
 	float d = px(5), gap = px(8), x = (G.W - (grid_pages * d + (grid_pages - 1) * gap)) / 2;
 	for (int k = 0; k < GRID_PAGES; k++) {
@@ -1118,6 +1118,27 @@ static char pick_buf[200][64];
 static void grid_toolbar(bool on);
 static void pick_group(int t);
 static void grid_menu(int i);
+/* The edit mode pauses Android Auto / the second projection (its picture's place may change, the toolbar would be under
+ * the picture): down as it starts, the same mode up again once it has ended and the stop has gone through */
+static int edit_resume; /* 0 none, 1 Android Auto, 2 the second projection */
+static void edit_pause(void)
+{
+	bool up = access(dash_ui_aa_up, F_OK) == 0;
+	if (!up && !(aa_pending && aa_start_running())) return;
+	edit_resume = (up ? extra_up() : aa_pending_x) ? 2 : 1;
+	aa_pending = false, aa_stopping = true, aa_stop_at = lv_tick_get();
+	save(DASH_AA_STOP);
+}
+static void edit_resume_tick(void) /* each frame, the grid shown or not */
+{
+	if (!edit_resume || grid_edit) return;
+	bool cert, aa, x;
+	aa_look(&cert, &aa, &x); /* (settles a stop that has gone through) */
+	if (aa_stopping || access(dash_ui_aa_up, F_OK) == 0) return;
+	save(edit_resume == 2 ? DASH_EXTRA_START : DASH_AA_START);
+	aa_pending = true, aa_pending_x = edit_resume == 2, aa_pending_at = lv_tick_get();
+	edit_resume = 0;
+}
 /* the picture widget's STOP: Android Auto down (as the split's Exit), until it is started again or the widget comes back */
 static void gw_stop_tap(lv_event_t *e)
 {
@@ -1243,11 +1264,12 @@ static void gw_x_tap(lv_event_t *e)
 static void gw_long(lv_event_t *e)
 {
 	(void)e;
-	if (grid_edit || gpj || press_moved()) return; /* (not while the phone's picture shows: its region is fixed for the session) */
+	if (grid_edit || press_moved()) return;
 	float v = S.gs[BS_SPEED];
 	if (!isnan(v) && v >= 5) return;
 	grid_edit = true, edit_touch_at = lv_tick_get();
 	grid_toolbar(true);
+	edit_pause();
 }
 static void grid_bg_long(lv_event_t *e) { gw_long(e); }
 
@@ -1305,6 +1327,73 @@ static void grid_full(void)
 	static const char *const ok[1] = {"OK"};
 	list_dialog("The grid is full: remove a widget first", 1, ok, NULL);
 }
+/* The catalogue's picker: a panel over the grid, in the grid's units. Its words are laid out side by side as the wide
+ * screens take them: each LD_HEAD word starts a group, a column of its own (a heading, the rows under it); a list with
+ * no headings flows in columns. [cb] gets the word's index; a tap off the rows closes it. */
+static void (*gp_cb)(int);
+static void gp_pick(lv_event_t *e)
+{
+	if (FRESH(dash_at, 300)) return;
+	show(gp_scrim, false);
+	if (gp_cb) gp_cb((int)(intptr_t)lv_event_get_user_data(e));
+}
+static void gp_close(lv_event_t *e) { (void)e; show(gp_scrim, false); }
+static void grid_picker(const char *title, int n, const char *const *words, void (*cb)(int))
+{
+	float m = GG.gap * 2, W = G.W - 2 * GG.x0, H = G.H - 2 * GG.y0, pad = GG.ch * 0.16f, row = GG.ch * 0.3f;
+	float colw = fmaxf(GG.cw * 1.5f, px(140)), gap = GG.gap * 2;
+	if (!gp_scrim) {
+		gp_scrim = box(lv_layer_top());
+		place(gp_scrim, 0, 0, G.W, G.H);
+		fill(gp_scrim, 0xB0000000);
+		tappable(gp_scrim, gp_close, 0, 0);
+	}
+	static lv_obj_t *was; /* the panel before: away after this event (a row of it may be the one being tapped) */
+	if (was) show(was, false), lv_obj_delete_async(was);
+	lv_obj_t *p = was = box(gp_scrim);
+	place(p, GG.x0, GG.y0, W, H);
+	fill(p, M3_DIALOG);
+	lv_obj_set_style_radius(p, ri(GG.ch * 0.12f), 0);
+	lv_obj_set_clickable(p, true); /* a tap on it, off its rows, keeps it open */
+	lv_obj_t *t = label(p, gf(REGULAR, 0.2f), M3_ON_SURFACE);
+	lv_label_set_text(t, title);
+	lv_obj_set_pos(t, ri(pad), ri(pad * 0.8f));
+	lv_obj_update_layout(t);
+	float top = pad * 0.8f + lv_obj_get_height(t) + pad * 0.5f;
+	lv_obj_t *body = box(p);
+	place(body, pad, top, W - 2 * pad, H - top - pad * 0.5f);
+	lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
+	lv_obj_set_style_pad_column(body, ri(gap), 0);
+	lv_obj_set_style_pad_row(body, ri(m), 0);
+	lv_obj_set_scroll_dir(body, LV_DIR_VER);
+	lv_obj_set_scrollable(body, true);
+	lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
+	lv_obj_t *col = NULL;
+	for (int k = 0; k < n; k++) {
+		bool head = words[k][0] == LD_HEAD[0];
+		if (head || !col) { /* a group's column (a list with no headings: each row a cell of the flow) */
+			col = box(body);
+			lv_obj_set_width(col, ri(colw));
+			lv_obj_set_height(col, LV_SIZE_CONTENT);
+			lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+		}
+		lv_obj_t *r = box(col);
+		lv_obj_set_size(r, LV_PCT(100), ri(head ? row * 0.8f : row));
+		lv_obj_t *l = label(r, head ? gf(MEDIUM, 0.13f) : gf(REGULAR, 0.15f), head ? M3_PRIMARY : M3_ON_SURFACE);
+		lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+		lv_obj_set_width(l, ri(colw - row * 0.3f));
+		lv_label_set_text(l, words[k] + head);
+		align(l, LV_ALIGN_LEFT_MID, ri(row * 0.3f), 0);
+		lv_obj_set_style_radius(r, ri(row * 0.25f), 0);
+		if (!head) tappable(r, gp_pick, k, 0), pressed_look(r, 0x1FE6E0E9);
+		if (!head && words[0][0] != LD_HEAD[0]) col = NULL; /* (no headings: the next row is a cell of its own) */
+	}
+	gp_cb = cb;
+	lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF);
+	lv_obj_move_foreground(gp_scrim);
+	show(gp_scrim, true);
+	dash_at = lv_tick_get(); /* (the tap that opened it presses none of its rows) */
+}
 /* adding (or changing what a widget shows): the type, then for a figure or a button its group, then the one */
 static void pick_one(int k)
 {
@@ -1334,12 +1423,12 @@ static void pick_in_group(int k)
 	if (stats) {
 		for (int s = 0; s < BS_COUNT && n < 200; s++)
 			if (bt_stats[s].group == grp) pick_words[n] = bt_stats[s].name, pick_list[n++] = s;
-		list_dialog(bt_group_name[grp], n, pick_words, pick_one);
+		grid_picker(bt_group_name[grp], n, pick_words, pick_one);
 	} else {
 		const char *gname = cmdr_car_acts[grp].group;
 		for (int a = 0; a < cmdr_car_act_count && n < 200; a++)
 			if (!strcmp(cmdr_car_acts[a].group, gname)) pick_words[n] = cmdr_car_acts[a].name, pick_list[n++] = a;
-		list_dialog(gname, n, pick_words, pick_one);
+		grid_picker(gname, n, pick_words, pick_one);
 	}
 }
 static void pick_group(int t)
@@ -1348,11 +1437,11 @@ static void pick_group(int t)
 	int n = 0;
 	if (t == GW_STAT || t == GW_COMBO) {
 		for (int g = 0; g < BG_GROUPS; g++) pick_words[n] = bt_group_name[g], pick_list[n++] = g;
-		list_dialog("Figures", n, pick_words, pick_in_group);
+		grid_picker("Figures", n, pick_words, pick_in_group);
 	} else { /* the car panel's groups, in its order (each by its first action) */
 		for (int a = 0; a < cmdr_car_act_count && n < 200; a++)
 			if (!a || strcmp(cmdr_car_acts[a].group, cmdr_car_acts[a - 1].group)) pick_words[n] = cmdr_car_acts[a].group, pick_list[n++] = a;
-		list_dialog("Buttons", n, pick_words, pick_in_group);
+		grid_picker("Buttons", n, pick_words, pick_in_group);
 	}
 }
 static void pick_type(int k)
@@ -1368,12 +1457,44 @@ static void pick_type(int k)
 	if (!grid_room()) { gw_n--; grid_pack(); grid_full(); return; }
 	grid_commit();
 }
+/* The catalogue by group: each figure group's heading, its special widgets, then its figures; the car's buttons last */
+enum { PICK_FIGS = 1000, PICK_BUTTONS = 2000, PICK_HEAD = -1 };
+static const struct { uint8_t group; int8_t types[3]; } add_groups[] = {
+	{BG_BATTERY, {GW_BATTERY, -1, -1}}, {BG_ENERGY, {GW_POWER, -1, -1}},       {BG_DRIVE, {GW_SPEED, GW_TRIP, -1}},
+	{BG_ROUTE, {GW_NAV, -1, -1}},       {BG_MEDIA, {GW_MEDIA, GW_PROJ, -1}},   {BG_CLIMATE, {-1, -1, -1}},
+	{BG_ASSIST, {-1, -1, -1}},          {BG_BODY, {GW_WARN, -1, -1}},          {BG_WHEELS, {GW_TYRES, -1, -1}},
+	{BG_CAR, {GW_CLOCK, GW_LINKS, GW_COMBO}},
+};
+_Static_assert(sizeof add_groups / sizeof *add_groups == BG_GROUPS, "each figure group in the add list once");
+static void grid_add_pick(int k)
+{
+	int v = pick_list[k];
+	if (v >= PICK_BUTTONS) { pick_group(GW_ACT); return; }
+	if (v >= PICK_FIGS) {
+		grid_pick_t = GW_STAT, grid_pick_slot = -1, grid_sel = -1;
+		pick_list[0] = v - PICK_FIGS;
+		pick_in_group(0);
+		return;
+	}
+	if (v >= 0) pick_list[k] = v, pick_type(k);
+}
 static void grid_add(lv_event_t *e)
 {
 	(void)e;
 	int n = 0;
-	for (int t = 0; t < GW_TYPES; t++) pick_words[n] = gw_type[t].name, pick_list[n++] = t;
-	list_dialog("Add a widget", n, pick_words, pick_type);
+	static char head[BG_GROUPS + 1][40];
+	for (size_t a = 0; a < sizeof add_groups / sizeof *add_groups; a++) {
+		int g = add_groups[a].group;
+		snprintf(head[a], sizeof head[a], LD_HEAD "%s", bt_group_name[g]);
+		pick_words[n] = head[a], pick_list[n++] = PICK_HEAD;
+		for (int j = 0; j < 3; j++)
+			if (add_groups[a].types[j] >= 0) pick_words[n] = gw_type[add_groups[a].types[j]].name, pick_list[n++] = add_groups[a].types[j];
+		pick_words[n] = "Figures…", pick_list[n++] = PICK_FIGS + g;
+	}
+	snprintf(head[BG_GROUPS], sizeof head[BG_GROUPS], LD_HEAD "Car controls");
+	pick_words[n] = head[BG_GROUPS], pick_list[n++] = PICK_HEAD;
+	pick_words[n] = "Buttons…", pick_list[n++] = PICK_BUTTONS;
+	grid_picker("Add a widget", n, pick_words, grid_add_pick);
 }
 static void grid_done(lv_event_t *e) { (void)e; grid_edit = false, grid_toolbar(false); }
 static void grid_settings(lv_event_t *e) { (void)e; grid_edit = false, grid_toolbar(false); dash_ui_show(DASH_VIEW_SETTINGS); }
@@ -1497,6 +1618,7 @@ static void grid_region(void)
  * would: not while WiFi is live or joining (Android Auto's AP takes the radio), nor without its certificate */
 static void grid_aa_auto(const dash_state_t *s)
 {
+	if (grid_edit) return; /* (the widget stays in view through the edit mode: leaving it is no new arrival) */
 	int i = grid_pic();
 	if (i == gpic_auto) return;
 	gpic_auto = i;
@@ -1510,13 +1632,13 @@ static void grid_aa_auto(const dash_state_t *s)
 static bool overlay_open(void)
 {
 	return (mm_scrim && !lv_obj_is_hidden(mm_scrim)) || (cf_scrim && !lv_obj_is_hidden(cf_scrim)) ||
-	       (ld_scrim && !lv_obj_is_hidden(ld_scrim));
+	       (ld_scrim && !lv_obj_is_hidden(ld_scrim)) || (gp_scrim && !lv_obj_is_hidden(gp_scrim));
 }
 /* PJ_VISIBLE while the grid shows the session's picture with nothing over it (a dialog: the decoder holds, the touches
  * stay LVGL's); only the grid's own raise is dropped here (the split keeps its own) */
 static void grid_pj_visible(void)
 {
-	bool want = gpj && grid_shown && view == DASH_VIEW_DASH && !overlay_open();
+	bool want = gpj && grid_shown && !grid_edit && view == DASH_VIEW_DASH && !overlay_open(); /* (the edit mode: AA going) */
 	if (want == gpj_vis) return;
 	gpj_vis = want;
 	if (want) close(open(PJ_VISIBLE, O_CREAT | O_WRONLY | O_CLOEXEC, 0644));
@@ -1576,6 +1698,7 @@ static void grid_set(const dash_state_t *s)
 	for (int i = 0; i < gw_n; i++)
 		if (gv[i].card) gw_set(i, s);
 	grid_region();
+	edit_resume_tick(); /* (before the picture widget's own start: one start, the mode paused) */
 	grid_aa_auto(s);
 	grid_pj_visible();
 }
@@ -1592,6 +1715,7 @@ static void grid_hide(void)
 	}
 	gpic_auto = -1;
 	grid_region();
+	edit_resume_tick();
 	grid_pj_visible();
 }
 
