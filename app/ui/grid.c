@@ -10,15 +10,15 @@ static const struct {
 	uint8_t n;
 	gsz_t sz[6];
 } gw_type[GW_TYPES] = {
-	[GW_STAT] = {"stat", "Figure", 5, {{1, 1}, {2, 1}, {2, 2}, {4, 2}, {4, 4}}},
+	[GW_STAT] = {"stat", "Figure", 6, {{1, 1}, {1, 2}, {2, 1}, {2, 2}, {4, 2}, {4, 4}}},
 	[GW_ACT] = {"act", "Button", 3, {{1, 1}, {2, 1}, {2, 2}}},
 	[GW_COMBO] = {"combo", "3 in 1", 2, {{2, 1}, {2, 2}}},
 	[GW_TRIP] = {"trip", "Trip", 3, {{2, 1}, {2, 2}, {4, 2}}},
 	[GW_NAV] = {"nav", "Navigation", 3, {{2, 1}, {4, 1}, {4, 2}}},
 	[GW_MEDIA] = {"media", "Media", 3, {{2, 1}, {4, 1}, {4, 2}}},
-	[GW_SPEED] = {"speed", "Speedometer", 3, {{2, 2}, {4, 2}, {4, 4}}},
-	[GW_POWER] = {"power", "Power", 3, {{2, 2}, {4, 2}, {4, 4}}},
-	[GW_BATTERY] = {"battery", "Battery", 4, {{1, 1}, {2, 2}, {4, 2}, {4, 4}}},
+	[GW_SPEED] = {"speed", "Speedometer", 4, {{2, 2}, {4, 2}, {4, 4}, {1, 2}}},
+	[GW_POWER] = {"power", "Power", 4, {{2, 2}, {4, 2}, {4, 4}, {1, 2}}},
+	[GW_BATTERY] = {"battery", "Battery", 5, {{1, 1}, {2, 2}, {4, 2}, {4, 4}, {1, 2}}},
 	[GW_TYRES] = {"tyres", "Tyres", 2, {{1, 1}, {2, 2}}},
 	[GW_WARN] = {"warn", "Warnings", 2, {{2, 1}, {4, 2}}},
 	[GW_CLOCK] = {"clock", "Clock", 2, {{1, 1}, {2, 1}}},
@@ -443,6 +443,14 @@ static lv_obj_t *gbar(lv_obj_t *card, float w, float h, float lo, float hi, bool
 	return b;
 }
 static bool numeric(int stat) { return bt_stats[stat].lo < bt_stats[stat].hi && bt_stats[stat].unit != BU_ONOFF && bt_stats[stat].unit != BU_OPEN; }
+static bool binary(int stat) { return bt_stats[stat].unit == BU_ONOFF || bt_stats[stat].unit == BU_OPEN; } /* (on / off, open / shut) */
+/* a gauge's or a bar's range: the stat's; on / off and open / shut 0..1 (full when on or open); none for a word */
+static bool grange(int stat, float *lo, float *hi)
+{
+	if (binary(stat)) return *lo = 0, *hi = 1, true;
+	*lo = bt_stats[stat].lo, *hi = bt_stats[stat].hi;
+	return numeric(stat);
+}
 /* an option button inside a card (a 2x2 action's choices, the media's controls): [arg] the widget and the option */
 static lv_obj_t *gopt(lv_obj_t *card, int i, int j, float x, float y, float w, float h, const char *word)
 {
@@ -601,7 +609,20 @@ static void gw_build(int i)
 	switch (g->type) {
 	case GW_STAT: {
 		int st = g->arg[0];
-		if (z.w == 1) { /* the label over the figure */
+		if (z.w == 1 && z.h == 2) { /* tall: the label, the figure, a bar up the rest */
+			gv[i].t[0] = gcap_in(gcap(c), W - p, true);
+			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(p));
+			gv[i].t[1] = grun(c);
+			float lo, hi;
+			if (grange(st, &lo, &hi)) {
+				align(gv[i].t[1], LV_ALIGN_TOP_MID, 0, ri(p + GG.ch * 0.22f));
+				float top = p + GG.ch * 0.8f;
+				gv[i].bar = gbar(c, W * 0.22f, H - top - p, lo, hi, flow(st));
+				align(gv[i].bar, LV_ALIGN_BOTTOM_MID, 0, -ri(p));
+			} else {
+				align(gv[i].t[1], LV_ALIGN_CENTER, 0, ri(GG.ch * 0.1f)); /* (a word: in the middle, big) */
+			}
+		} else if (z.w == 1) { /* the label over the figure */
 			gv[i].t[0] = gcap_in(gcap(c), W - p, true);
 			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(p));
 			gv[i].t[1] = grun(c);
@@ -611,32 +632,27 @@ static void gw_build(int i)
 			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
 			gv[i].t[1] = grun(c);
 			align(gv[i].t[1], LV_ALIGN_LEFT_MID, ri(p), ri(GG.ch * 0.08f));
-			if (numeric(st)) {
-				gv[i].bar = gbar(c, W - 2 * p, GG.ch * 0.06f, bt_stats[st].lo, bt_stats[st].hi, flow(st));
+			float lo, hi;
+			if (grange(st, &lo, &hi)) {
+				gv[i].bar = gbar(c, W - 2 * p, GG.ch * 0.06f, lo, hi, flow(st));
 				align(gv[i].bar, LV_ALIGN_BOTTOM_MID, 0, -ri(p));
 			}
-		} else if (z.h == 4) { /* the full height: its name, the gauge big, the session's lowest and highest under it */
-			float gs = fminf(W - 2 * p, H * 0.62f), gy = p + GG.ch * 0.3f;
-			gv[i].t[0] = gcap_in(glabel(c, REGULAR, 0.2f, W70), W - 2 * p, false);
-			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
-			if (numeric(st)) {
-				gv[i].arc = garc(c, gs, bt_stats[st].lo, bt_stats[st].hi, ACCENT, flow(st));
-				align(gv[i].arc, LV_ALIGN_TOP_MID, 0, ri(gy));
+		} else if (z.h == 4) { /* the square, full height: the gauge alone, big, its figure and its name in it */
+			float gs = fminf(W, H) - 2 * p;
+			float lo, hi;
+			if (grange(st, &lo, &hi)) {
+				gv[i].arc = garc(c, gs, lo, hi, ACCENT, flow(st));
+				lv_obj_center(gv[i].arc);
 			}
-			gv[i].t[3] = grun(c);
-			align(gv[i].t[3], LV_ALIGN_CENTER, 0, ri(gy + gs / 2 - H / 2 - gs * 0.04f));
-			float gut = p * 3, colw = (W - 2 * p - gut) / 2, y = (gy + gs + H - p) / 2 - H / 2;
-			gv[i].t[4] = gcap(c), gv[i].t[5] = gcap(c);
-			lv_label_set_text(gv[i].t[4], "LOW"), lv_label_set_text(gv[i].t[5], "HIGH");
-			align(gv[i].t[4], LV_ALIGN_LEFT_MID, ri(p), ri(y));
-			align(gv[i].t[5], LV_ALIGN_LEFT_MID, ri(p + colw + gut), ri(y));
-			gv[i].t[1] = grun(c), gv[i].t[2] = grun(c);
-			align(gv[i].t[1], LV_ALIGN_RIGHT_MID, -ri(p + colw + gut), ri(y));
-			align(gv[i].t[2], LV_ALIGN_RIGHT_MID, -ri(p), ri(y));
+			gv[i].t[1] = grun(c);
+			align(gv[i].t[1], LV_ALIGN_CENTER, 0, -ri(gs * 0.05f));
+			gv[i].t[0] = gcap_in(label(c, gf_min(MEDIUM, 0.2f, 16), W54), gs * 0.6f, true);
+			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(H / 2 + gs * 0.15f));
 		} else { /* a gauge; the 4x2 its name, the figure and the session's lowest and highest beside it */
 			float gx = z.w >= 4 ? (2 * GG.cw + GG.gap) / 2 : W / 2;
-			if (numeric(st)) {
-				gv[i].arc = garc(c, side, bt_stats[st].lo, bt_stats[st].hi, ACCENT, flow(st));
+			float lo, hi;
+			if (grange(st, &lo, &hi)) {
+				gv[i].arc = garc(c, side, lo, hi, ACCENT, flow(st));
 				align(gv[i].arc, LV_ALIGN_TOP_LEFT, ri(gx - side / 2), ri((H - side) / 2));
 			}
 			gv[i].t[1] = grun(c);
@@ -822,24 +838,26 @@ static void gw_build(int i)
 	case GW_SPEED:
 	case GW_POWER:
 	case GW_BATTERY: {
-		if (z.h == 4) { /* the full height: the gauge big over the top, its four figures under it, two by two */
-			float side = fminf(W - 2 * p, H * 0.64f), lo = g->type == GW_POWER ? -100 : 0;
+		if (z.w == 1 && z.h == 2) { /* tall: the figure, its word, a bar up the rest (power's from 0) */
+			float lo = g->type == GW_POWER ? -100 : 0, hi = g->type == GW_SPEED ? (S.kph ? 200 : 125) : g->type == GW_POWER ? 300 : 100;
+			gv[i].t[1] = grun(c);
+			align(gv[i].t[1], LV_ALIGN_TOP_MID, 0, ri(p));
+			gv[i].t[0] = g->type == GW_POWER ? gcap(c) : glabel(c, REGULAR, 0.15f, W54);
+			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(p + GG.ch * 0.5f));
+			float top = p + GG.ch * 0.8f;
+			gv[i].bar = gbar(c, W * 0.22f, H - top - p, lo, hi, true);
+			align(gv[i].bar, LV_ALIGN_BOTTOM_MID, 0, -ri(p));
+			break;
+		}
+		if (z.h == 4) { /* the square, full height: the gauge alone, big (its figure and its word in it, nothing else) */
+			float side = fminf(W, H) - 2 * p, lo = g->type == GW_POWER ? -100 : 0;
 			float hi = g->type == GW_SPEED ? (S.kph ? 200 : 125) : g->type == GW_POWER ? 300 : 100;
 			gv[i].arc = garc(c, side, lo, hi, g->type == GW_BATTERY ? REGEN : ACCENT, true);
-			align(gv[i].arc, LV_ALIGN_TOP_MID, 0, ri(p));
-			float cy = p + side / 2 - H / 2; /* the gauge's middle, from the card's */
+			lv_obj_center(gv[i].arc);
 			gv[i].t[1] = grun(c);
-			align(gv[i].t[1], LV_ALIGN_CENTER, 0, ri(cy - side * 0.06f));
-			gv[i].t[0] = g->type == GW_POWER ? gcap(c) : glabel(c, REGULAR, 0.2f, W54);
-			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(p + side / 2 + side * 0.16f));
-			float top = p + side + p * 0.5f, rh = (H - top - p) / 2, gut = p * 3, colw = (W - 2 * p - gut) / 2; /* (a wide gutter) */
-			for (int k = 0; k < 4; k++) {
-				float y = top + (k / 2 + 0.5f) * rh - H / 2, x0 = p + (k % 2) * (colw + gut);
-				gv[i].t[6 + k] = gcap(c);
-				align(gv[i].t[6 + k], LV_ALIGN_LEFT_MID, ri(x0), ri(y));
-				gv[i].t[2 + k] = grun(c);
-				align(gv[i].t[2 + k], LV_ALIGN_RIGHT_MID, -ri(W - x0 - colw), ri(y));
-			}
+			align(gv[i].t[1], LV_ALIGN_CENTER, 0, -ri(side * 0.05f));
+			gv[i].t[0] = g->type == GW_POWER ? label(c, gf_min(MEDIUM, 0.2f, 16), W54) : glabel(c, REGULAR, 0.24f, W54);
+			align(gv[i].t[0], LV_ALIGN_TOP_MID, 0, ri(H / 2 + side * 0.15f));
 			break;
 		}
 		float sq = z.w >= 2 ? fminf(2 * GG.cw + GG.gap, H) : W, gx = z.w >= 4 ? (2 * GG.cw + GG.gap) / 2 : W / 2;
@@ -980,9 +998,9 @@ static void gw_build(int i)
 	switch (g->type) {
 	case GW_STAT:
 		/* (in a gauge: its inner circle's width, less a margin; beside it: what its word leaves) */
-		if (z.h == 4) gv[i].room[1] = gv[i].room[2] = (W - 5 * p) / 2 * 0.55f, gv[i].room[3] = fminf(W - 2 * p, H * 0.62f) * 0.56f;
+		if (z.h == 4) gv[i].room[1] = (fminf(W, H) - 2 * p) * 0.56f;
 		else if (z.h == 2 && z.w >= 4) gv[i].room[1] = gv[i].room[2] = beside * 0.62f, gv[i].room[3] = side * 0.56f;
-		else if (z.h == 2) gv[i].room[1] = side * 0.56f;
+		else if (z.h == 2 && z.w >= 2) gv[i].room[1] = side * 0.56f; /* (the 1x2: its width, as set above) */
 		break;
 	case GW_COMBO:
 		for (int k = 3; k < 6; k++) gv[i].room[k] = z.h == 1 ? full / 3 - p * 0.3f : full * 0.6f;
@@ -990,7 +1008,7 @@ static void gw_build(int i)
 	case GW_SPEED:
 	case GW_POWER:
 	case GW_BATTERY:
-		gv[i].room[1] = z.h == 4 ? fminf(W - 2 * p, H * 0.64f) * 0.56f : z.h == 2 ? (sq_ - 2 * p) * 0.56f : full;
+		gv[i].room[1] = z.h == 4 ? (fminf(W, H) - 2 * p) * 0.56f : z.w == 1 ? full : z.h == 2 ? (sq_ - 2 * p) * 0.56f : full;
 		for (int k = 2; k < 6; k++) gv[i].room[k] = z.h == 4 ? (W - 5 * p) / 2 * 0.55f : beside * 0.62f;
 		break;
 	case GW_TYRES:
@@ -1222,16 +1240,16 @@ static void gw_set(int i, const dash_state_t *s)
 		int st = g->arg[0];
 		float v = s->gs[st];
 		if (!isnan(v)) gv[i].lo = fminf(gv[i].lo, v), gv[i].hi = fmaxf(gv[i].hi, v);
-		set_text(gv[i].t[0], "%s", z.w == 1 ? bt_stats[st].label : z.w >= 4 ? bt_stats[st].name : gupper(bt_stats[st].name));
+		set_text(gv[i].t[0], "%s", z.w == 1 ? bt_stats[st].label : z.w >= 4 && z.h == 2 ? bt_stats[st].name : gupper(bt_stats[st].name));
 		if (z.w >= 4 && gv[i].t[3]) {
-			float big = z.h == 4 ? 0.95f : 0.5f, lh = z.h == 4 ? 0.46f : 0.38f; /* (the full height: all bigger) */
+			float big = 0.5f, lh = 0.38f;
 			grun_fig(gv[i].t[3], st, v, big, big * 0.34f);
 			grun_fig(gv[i].t[1], st, isfinite(gv[i].lo) ? gv[i].lo : NAN, lh, lh * 0.37f);
 			grun_fig(gv[i].t[2], st, isfinite(gv[i].hi) ? gv[i].hi : NAN, lh, lh * 0.37f);
 		} else {
-			grun_fig(gv[i].t[1], st, v, z.w == 1 ? 0.48f : z.h == 2 ? 0.5f : 0.52f, z.w == 1 ? 0.16f : 0.17f);
+			grun_fig(gv[i].t[1], st, v, z.w == 1 ? 0.48f : z.h == 4 ? 1.0f : z.h == 2 ? 0.5f : 0.52f, z.w == 1 ? 0.16f : z.h == 4 ? 0.3f : 0.17f);
 		}
-		uint32_t col = flow(st) && v < 0 ? REGEN : ACCENT;
+		uint32_t col = flow(st) && v < 0 ? REGEN : binary(st) ? (bt_stats[st].unit == BU_OPEN ? WARN : REGEN) : ACCENT;
 		garc_set(gv[i].arc, v, col, flow(st)); /* (raw: its range is in °C / bar; a temperature below 0 as it is) */
 		gbar_set(gv[i].bar, isnan(v) ? NAN : v, 1, col, flow(st));
 		break;
@@ -1350,9 +1368,10 @@ static void gw_set(int i, const dash_state_t *s)
 		if (!isnan(v)) snprintf(n, sizeof n, "%d", (int)lroundf(v));
 		float lim = s->gs[BS_SPEED_LIMIT];
 		bool over = !isnan(v) && !isnan(lim) && lim > 0 && v > lim + 3; /* over the limit: amber */
-		grun_text(gv[i].t[1], n, "", isnan(v) ? W38 : over ? WARN : WHITE, (z.h == 4 ? 1.15f : z.h == 2 ? 0.62f : 0.5f) * (isnan(v) ? 0.6f : 1), 0.15f);
+		grun_text(gv[i].t[1], n, "", isnan(v) ? W38 : over ? WARN : WHITE, (z.h == 4 ? 1.15f : z.w == 1 ? 0.44f : z.h == 2 ? 0.62f : 0.5f) * (isnan(v) ? 0.6f : 1), 0.15f);
 		set_text(gv[i].t[0], "%s", s->kph ? "km/h" : "mph");
 		garc_set(gv[i].arc, v, over ? WARN : ACCENT, true);
+		gbar_set(gv[i].bar, v, 1, over ? WARN : ACCENT, true);
 		if (gv[i].t[2]) {
 			gside(i, 2, "LIMIT", BS_SPEED_LIMIT, s->gs[BS_SPEED_LIMIT], z.h == 4 ? 0.4f : 0.3f);
 			gside(i, 3, "GEAR", BS_GEAR, s->gs[BS_GEAR], z.h == 4 ? 0.4f : 0.3f);
@@ -1363,9 +1382,10 @@ static void gw_set(int i, const dash_state_t *s)
 	}
 	case GW_POWER: {
 		float v = s->gs[BS_POWER];
-		grun_fig(gv[i].t[1], BS_POWER, v, z.h == 4 ? 1.0f : z.h == 2 ? 0.52f : 0.46f, z.h == 4 ? 0.26f : 0.16f);
+		grun_fig(gv[i].t[1], BS_POWER, v, z.h == 4 ? 1.0f : z.w == 1 ? 0.4f : z.h == 2 ? 0.52f : 0.46f, z.h == 4 ? 0.26f : 0.16f);
 		set_text(gv[i].t[0], "POWER");
 		garc_set(gv[i].arc, v, !isnan(v) && v < 0 ? REGEN : ACCENT, true);
+		gbar_set(gv[i].bar, v, 1, !isnan(v) && v < 0 ? REGEN : ACCENT, true);
 		if (gv[i].t[2]) {
 			gside(i, 2, "FRONT", BS_FRONT_KW, s->gs[BS_FRONT_KW], z.h == 4 ? 0.4f : 0.3f);
 			gside(i, 3, "REAR", BS_REAR_KW, s->gs[BS_REAR_KW], z.h == 4 ? 0.4f : 0.3f);
@@ -1375,14 +1395,16 @@ static void gw_set(int i, const dash_state_t *s)
 		break;
 	}
 	case GW_BATTERY: {
-		grun_fig(gv[i].t[1], BS_SOC, s->gs[BS_SOC], z.h == 4 ? 1.0f : z.h == 2 ? 0.52f : 0.46f, z.h == 4 ? 0.28f : 0.17f);
+		grun_fig(gv[i].t[1], BS_SOC, s->gs[BS_SOC], z.h == 4 ? 1.0f : z.w == 1 ? 0.4f : z.h == 2 ? 0.52f : 0.46f, z.h == 4 ? 0.28f : 0.17f);
 		char num[24];
 		const char *unit;
 		uint32_t col;
 		gs_fmt(BS_RANGE, s->gs[BS_RANGE], num, sizeof num, &unit, &col);
 		set_text(gv[i].t[0], "%s %s", num, unit);
 		float soc = s->gs[BS_SOC]; /* low: amber at 20 %, red at 10 % */
-		garc_set(gv[i].arc, soc, !isnan(soc) && soc <= 10 ? ALERT : !isnan(soc) && soc <= 20 ? WARN : REGEN, false);
+		uint32_t sc = !isnan(soc) && soc <= 10 ? ALERT : !isnan(soc) && soc <= 20 ? WARN : REGEN;
+		garc_set(gv[i].arc, soc, sc, false);
+		gbar_set(gv[i].bar, soc, 1, sc, false);
 		if (gv[i].t[2]) {
 			gside(i, 2, "LEFT", BS_PACK_LEFT, s->gs[BS_PACK_LEFT], z.h == 4 ? 0.4f : 0.3f);
 			gside(i, 3, "CELLS", BS_CELL_TMIN, s->gs[BS_CELL_TMIN], z.h == 4 ? 0.4f : 0.3f);
@@ -1954,7 +1976,8 @@ static void pick_one(int k)
 		if (!grid_room()) { *g = was, grid_pick_slot = -1; grid_pack(); grid_full(); return; }
 	} else if (gw_n < GRID_MAX) {
 		gwid_t g = {(uint8_t)grid_pick_t, 0, (uint8_t)grid_at, {(int16_t)v, -1, -1}}; /* (on the page shown) */
-		if (grid_pick_t == GW_STAT) g.size = 1; /* a figure: 2x1 at first */
+		for (int z = 0; grid_pick_t == GW_STAT && z < gw_type[GW_STAT].n; z++) /* a figure: 2x1 at first */
+			if (gw_type[GW_STAT].sz[z].w == 2 && gw_type[GW_STAT].sz[z].h == 1) g.size = (uint8_t)z;
 		gw[gw_n++] = g;
 		if (!grid_room()) { gw_n--, grid_pick_slot = -1; grid_pack(); grid_full(); return; }
 	} else {
