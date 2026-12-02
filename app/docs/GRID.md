@@ -46,13 +46,13 @@ grid goes.
 
 | Widget | Sizes | What each size shows |
 |---|---|---|
-| Stat (any one) | 1x1, 2x1, 2x2, 4x2 | the figure and unit; + label and a bar; a gauge; a large gauge with the session's lowest and highest |
+| Stat (any one) | 1x1, 2x1, 2x2, 4x2, 4x4 | the figure and unit; + label and a bar; a gauge; a large gauge with the session's lowest and highest; the full height: its name, a big gauge, the lowest and highest under it |
 | Action (any one) | 1x1, 2x1, 2x2 | its name; + its group; each of its options as a button. Its state under its name, as the car reports it over Bluetooth: an on / off function a short dash, grey off, blue on (a door, trunk or frunk open, a seat heater or cooler, the wheel heater, defrost, recirculation (Fresh: off), A/C, climate, bioweapon, vented windows, the beams and fog lights, locked, cruise / Autopilot, the gear set); one of more states its word in blue (follow distance, the massage's mode or Off), the choice's word blue at the car's; no fill (nothing bright at night). The functions with no state the Commander carries: nothing under the name. Its press out (the answer not back): an accent edge and a small spinner where its state shows (in its place meanwhile). Its group over its name (the 1x1 too), as a category: the S3XY app's Open, Lock / Unlock and Others shown as Body, Locks and More (the keys and the car panel keep theirs) |
 | 3 in 1 | 2x1, 2x2 | any three stats, side by side; stacked with labels |
 | Trip | 2x1, 2x2, 4x2 | one period (Today, Since charge, Trip A, Trip B; a tap shows the next): distance, kWh, Wh/km, average speed, time; computed here from Bluetooth's speed and pack power over time while the grid is the layout, kept across restarts (settings.conf `trip=`); A and B reset from its menu |
 | Navigation | 2x1, 4x1, 4x2 | time to go (the figure, a traffic delay in amber) and the destination; + arrival, distance, charge at arrival; stacked: destination, time to go and arrival, distance and charge (amber under 10 %). The arrival in the dash's own 12 or 24 hours |
 | Media | 2x1, 4x1, 4x2 | title; + artist, progress and source; stacked title and artist · source · volume, the progress, the controls as icons (previous, play / pause, next; 0.45 of a cell tall) |
-| Speed, Power, Battery | 2x2, 4x2 | gauges |
+| Speed, Power, Battery | 2x2, 4x2, 4x4 (Battery also 1x1) | gauges; + four figures beside it; the full height: a big gauge over the top, the four figures under it, two by two |
 | Tyres | 1x1, 2x2 | the lowest, which one in its caption; all four by the car's outline |
 | Warnings | 2x1, 4x2 | what needs attention: a low tyre (red), doors, trunk, frunk, blind spots (amber); the 2x1 the first and a count; none: a quiet No warnings |
 | Clock | 1x1, 2x1 | the time (fitted to the card, AM / PM in 12 hours); + the date |
