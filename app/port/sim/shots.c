@@ -757,7 +757,7 @@ int main(int argc, char **argv)
 			"stat:4x2:power;combo:2x2:soc,range,pack_left;trip:2x1:0;trip:2x2:2;nav:2x1;media:2x1;clock:1x1;links:1x1;"
 			"trip:4x2:1;nav:4x2;media:4x2;speed:4x2;"
 			"power:4x2;battery:4x2;battery:1x1;tyres:1x1;tyres:2x2;warn:2x1;warn:4x2;clock:2x1;proj:1x1;proj:2x1;proj:2x2;links:2x1;"
-			"speed:4x4;power:4x4;battery:4x4;stat:4x4:cell_avg;speed:1x2;power:1x2;battery:1x2;stat:1x2:soc;stat:1x2:cabin;stat:1x2:ac;stat:1x2:gear;stat:2x2:locked;stat:4x4:trunk";
+			"speed:4x4;power:4x4;battery:4x4;stat:4x4:cell_avg;speed:1x2;power:1x2;battery:1x2;stat:1x2:soc;stat:1x2:cabin;stat:1x2:ac;stat:1x2:gear;stat:4x4:trunk";
 		dash_settings_t st = {.minor_figures = true, .grid_mode = DASH_GRID_ALWAYS, .grid_bg = 5, .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}};
 		snprintf(st.grid, sizeof st.grid, "%s", all);
 		dash_ui_settings(&st);

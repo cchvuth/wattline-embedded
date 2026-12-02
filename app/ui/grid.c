@@ -1009,7 +1009,7 @@ static void gw_build(int i)
 	case GW_POWER:
 	case GW_BATTERY:
 		gv[i].room[1] = z.h == 4 ? (fminf(W, H) - 2 * p) * 0.56f : z.w == 1 ? full : z.h == 2 ? (sq_ - 2 * p) * 0.56f : full;
-		for (int k = 2; k < 6; k++) gv[i].room[k] = z.h == 4 ? (W - 5 * p) / 2 * 0.55f : beside * 0.62f;
+		for (int k = 2; k < 6; k++) gv[i].room[k] = beside * 0.62f;
 		break;
 	case GW_TYRES:
 		if (z.w > 1)
@@ -1373,10 +1373,10 @@ static void gw_set(int i, const dash_state_t *s)
 		garc_set(gv[i].arc, v, over ? WARN : ACCENT, true);
 		gbar_set(gv[i].bar, v, 1, over ? WARN : ACCENT, true);
 		if (gv[i].t[2]) {
-			gside(i, 2, "LIMIT", BS_SPEED_LIMIT, s->gs[BS_SPEED_LIMIT], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 3, "GEAR", BS_GEAR, s->gs[BS_GEAR], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 4, "PEDAL", BS_PEDAL, s->gs[BS_PEDAL], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 5, "ASSIST", BS_AUTOPILOT, s->gs[BS_AUTOPILOT], z.h == 4 ? 0.4f : 0.3f);
+			gside(i, 2, "LIMIT", BS_SPEED_LIMIT, s->gs[BS_SPEED_LIMIT], 0.3f);
+			gside(i, 3, "GEAR", BS_GEAR, s->gs[BS_GEAR], 0.3f);
+			gside(i, 4, "PEDAL", BS_PEDAL, s->gs[BS_PEDAL], 0.3f);
+			gside(i, 5, "ASSIST", BS_AUTOPILOT, s->gs[BS_AUTOPILOT], 0.3f);
 		}
 		break;
 	}
@@ -1387,15 +1387,15 @@ static void gw_set(int i, const dash_state_t *s)
 		garc_set(gv[i].arc, v, !isnan(v) && v < 0 ? REGEN : ACCENT, true);
 		gbar_set(gv[i].bar, v, 1, !isnan(v) && v < 0 ? REGEN : ACCENT, true);
 		if (gv[i].t[2]) {
-			gside(i, 2, "FRONT", BS_FRONT_KW, s->gs[BS_FRONT_KW], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 3, "REAR", BS_REAR_KW, s->gs[BS_REAR_KW], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 4, "MAX OUT", BS_MAX_DISCHARGE, s->gs[BS_MAX_DISCHARGE], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 5, "MAX REGEN", BS_MAX_REGEN, s->gs[BS_MAX_REGEN], z.h == 4 ? 0.4f : 0.3f);
+			gside(i, 2, "FRONT", BS_FRONT_KW, s->gs[BS_FRONT_KW], 0.3f);
+			gside(i, 3, "REAR", BS_REAR_KW, s->gs[BS_REAR_KW], 0.3f);
+			gside(i, 4, "MAX OUT", BS_MAX_DISCHARGE, s->gs[BS_MAX_DISCHARGE], 0.3f);
+			gside(i, 5, "MAX REGEN", BS_MAX_REGEN, s->gs[BS_MAX_REGEN], 0.3f);
 		}
 		break;
 	}
 	case GW_BATTERY: {
-		grun_fig(gv[i].t[1], BS_SOC, s->gs[BS_SOC], z.h == 4 ? 1.0f : z.w == 1 ? 0.4f : z.h == 2 ? 0.52f : 0.46f, z.h == 4 ? 0.28f : 0.17f);
+		grun_fig(gv[i].t[1], BS_SOC, s->gs[BS_SOC], z.h == 4 ? 1.0f : z.w == 1 && z.h == 2 ? 0.4f : z.h == 2 ? 0.52f : 0.46f, z.h == 4 ? 0.28f : 0.17f);
 		char num[24];
 		const char *unit;
 		uint32_t col;
@@ -1406,10 +1406,10 @@ static void gw_set(int i, const dash_state_t *s)
 		garc_set(gv[i].arc, soc, sc, false);
 		gbar_set(gv[i].bar, soc, 1, sc, false);
 		if (gv[i].t[2]) {
-			gside(i, 2, "LEFT", BS_PACK_LEFT, s->gs[BS_PACK_LEFT], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 3, "CELLS", BS_CELL_TMIN, s->gs[BS_CELL_TMIN], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 4, "IMBALANCE", BS_IMBALANCE, s->gs[BS_IMBALANCE], z.h == 4 ? 0.4f : 0.3f);
-			gside(i, 5, "HEATING", BS_HEATING, s->gs[BS_HEATING], z.h == 4 ? 0.4f : 0.3f);
+			gside(i, 2, "LEFT", BS_PACK_LEFT, s->gs[BS_PACK_LEFT], 0.3f);
+			gside(i, 3, "CELLS", BS_CELL_TMIN, s->gs[BS_CELL_TMIN], 0.3f);
+			gside(i, 4, "IMBALANCE", BS_IMBALANCE, s->gs[BS_IMBALANCE], 0.3f);
+			gside(i, 5, "HEATING", BS_HEATING, s->gs[BS_HEATING], 0.3f);
 		}
 		break;
 	}
