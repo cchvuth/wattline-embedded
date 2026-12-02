@@ -448,6 +448,15 @@ static const struct { const char *group, *name; int8_t stat; uint8_t how; int16_
 	{"Gear Shift", "Set to N", BS_GEAR, AR_EQ, 'N'}, {"Gear Shift", "Set to D", BS_GEAR, AR_EQ, 'D'},
 	{"Lock / Unlock", "Toggle", BS_LOCKED, AR_ON, 0}, {"Lock / Unlock", "Lock", BS_LOCKED, AR_ON, 0},
 };
+/* a button's group as the grid shows it: a category, not a verb (the S3XY app's own names stay the keys, and the car
+ * panel's) */
+static const char *act_group(int k)
+{
+	static const char *const was[][2] = {{"Open", "Body"}, {"Lock / Unlock", "Locks"}, {"Others", "More"}};
+	for (size_t j = 0; j < sizeof was / sizeof *was; j++)
+		if (!strcmp(cmdr_car_acts[k].group, was[j][0])) return was[j][1];
+	return cmdr_car_acts[k].group;
+}
 static bool act_multi(int r) { return r >= 0 && (act_rules[r].how == AR_OPT || act_rules[r].how == AR_MASSAGE_L || act_rules[r].how == AR_MASSAGE_R); }
 static int act_rule(int k)
 {
@@ -564,10 +573,14 @@ static void gw_build(int i)
 			lv_obj_set_style_text_align(gv[i].t[0], LV_TEXT_ALIGN_CENTER, 0);
 			lv_obj_set_width(gv[i].t[0], ri(W - p));
 			lv_label_set_long_mode(gv[i].t[0], LV_LABEL_LONG_MODE_WRAP);
-			align(gv[i].t[0], LV_ALIGN_CENTER, 0, gv[i].rule >= 0 ? -ri(GG.ch * 0.08f) : 0); /* (room for its state under it) */
+			align(gv[i].t[0], LV_ALIGN_CENTER, 0, gv[i].rule >= 0 ? ri(GG.ch * 0.02f) : ri(GG.ch * 0.06f)); /* (its group over it,
+			                                                                                              * its state under it) */
+			gv[i].t[1] = gcap_in(label(c, gf_min(MEDIUM, 0.12f, 13), W54), W - p, true); /* (what it is part of: "Toggle FL") */
+			lv_label_set_text(gv[i].t[1], gupper(act_group(g->arg[0])));
+			align(gv[i].t[1], LV_ALIGN_TOP_MID, 0, ri(p * 0.8f));
 		} else {
 			gv[i].t[0] = gcap(c);
-			lv_label_set_text(gv[i].t[0], gupper(a->group));
+			lv_label_set_text(gv[i].t[0], gupper(act_group(g->arg[0])));
 			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
 			/* (the 2x1: under its group, two lines at most with its state under them) */
 			gv[i].t[1] = glabel(c, MEDIUM, z.h == 2 ? 0.26f : 0.2f, WHITE);
@@ -587,20 +600,21 @@ static void gw_build(int i)
 				}
 			}
 		}
-		if (gv[i].rule >= 0) { /* its state under its name: a dash (on / off), or a word (one of more states) */
-			lv_obj_t *nm = gv[i].t[z.w == 1 ? 0 : 1];
-			lv_obj_update_layout(c);
-			lv_align_t at = z.w == 1 ? LV_ALIGN_OUT_BOTTOM_MID : LV_ALIGN_OUT_BOTTOM_LEFT;
+		if (gv[i].rule >= 0 && !(act_multi(gv[i].rule) && gv[i].t[2])) { /* its state under its name, at one place whatever
+			* lines the name takes: a dash (on / off), or a word (one of more states; the 2x2's choices show it themselves) */
+			bool mid = z.h == 1; /* (the 1x1 and the long 2x1: centred) */
+			lv_align_t at = mid ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_BOTTOM_LEFT;
+			int32_t x = mid ? 0 : ri(p), y = -ri(gv[i].t[2] ? p * 1.6f + GG.ch * 0.45f : p * 1.1f);
 			if (act_multi(gv[i].rule)) {
 				gv[i].t[6] = label(c, gf_min(MEDIUM, 0.16f, 15), ACCENT);
 				lv_label_set_text(gv[i].t[6], "");
-				lv_obj_align_to(gv[i].t[6], nm, at, 0, ri(GG.ch * 0.02f));
+				align(gv[i].t[6], at, x, y + ri(p * 0.3f));
 			} else {
 				gv[i].t[6] = box(c);
 				lv_obj_set_size(gv[i].t[6], ri(GG.ch * 0.2f), ri(fmaxf(GG.ch * 0.035f, 3)));
 				lv_obj_set_style_radius(gv[i].t[6], LV_RADIUS_CIRCLE, 0);
 				fill(gv[i].t[6], W38);
-				lv_obj_align_to(gv[i].t[6], nm, at, 0, ri(GG.ch * 0.06f));
+				align(gv[i].t[6], at, x, y);
 			}
 		}
 		break;
@@ -1087,6 +1101,24 @@ static void gw_set(int i, const dash_state_t *s)
 		const cmdr_car_act *a = &cmdr_car_acts[g->arg[0]];
 		int r = gv[i].rule;
 		gv[i].pend = s->press_pending >= ACT_COUNT + a->first && s->press_pending < ACT_COUNT + a->first + a->n;
+		if (gv[i].pend && !gv[i].t[7]) { /* its press out: a small spinner where its state shows, until the answer (made and
+		                                  * gone with it: no animation running for a button at rest) */
+			lv_obj_t *sp = gv[i].t[7] = lv_spinner_create(gv[i].card);
+			float d = GG.ch * 0.16f, p = gpad(), dash = fmaxf(GG.ch * 0.035f, 3);
+			lv_obj_set_size(sp, ri(d), ri(d));
+			lv_spinner_set_anim_params(sp, 900, 240);
+			lv_obj_set_style_arc_width(sp, ri(fmaxf(d * 0.14f, 2)), LV_PART_MAIN);
+			lv_obj_set_style_arc_width(sp, ri(fmaxf(d * 0.14f, 2)), LV_PART_INDICATOR);
+			lv_obj_set_style_arc_opa(sp, LV_OPA_TRANSP, LV_PART_MAIN);
+			lv_obj_set_style_arc_color(sp, rgb(ACCENT), LV_PART_INDICATOR);
+			lv_obj_set_clickable(sp, false);
+			bool mid = z.h == 1; /* (as the dash: centred on the 1x1 and the 2x1; its middle on the dash's) */
+			float y = (gv[i].t[2] ? p * 1.6f + GG.ch * 0.45f : p * 1.1f) - (d - dash) / 2;
+			align(sp, mid ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_BOTTOM_LEFT, mid ? 0 : ri(p), -ri(y));
+		} else if (!gv[i].pend && gv[i].t[7]) {
+			lv_obj_delete(gv[i].t[7]), gv[i].t[7] = NULL;
+		}
+		if (gv[i].t[6]) show(gv[i].t[6], !gv[i].pend); /* (the spinner in its place meanwhile) */
 		int on = -1; /* the choice the car is at (-1 none) */
 		for (int j = 0; j < a->n && on < 0; j++)
 			if (act_lit(r, g->arg[0], j, s)) on = j;
@@ -1368,6 +1400,11 @@ static void grid_rebuild(void)
 	grid_key(key, sizeof key);
 	if (!strcmp(key, grid_built)) return;
 	snprintf(grid_built, sizeof grid_built, "%s", key);
+	static char laid[sizeof ST.grid + 1] = "\001";   /* the layout last built: the same, each figure's lowest and highest kept */
+	bool same = !strcmp(laid, ST.grid);
+	snprintf(laid, sizeof laid, "%s", ST.grid);
+	float lo[GRID_MAX], hi[GRID_MAX];
+	for (int i = 0; i < GRID_MAX; i++) lo[i] = gv[i].lo, hi[i] = gv[i].hi;
 	if (ST.grid[0]) grid_parse(ST.grid);
 	if (!ST.grid[0] || !gw_n) grid_default();
 	grid_pack();
@@ -1387,8 +1424,10 @@ static void grid_rebuild(void)
 		}
 	}
 	for (int i = 0; i < GRID_MAX; i++) /* (each slot's: one past the list, a widget added before the next build, has none) */
-		if (i < gw_n && gv[i].page >= 0) gw_build(i);
-		else gv[i].card = NULL;
+		if (i < gw_n && gv[i].page >= 0) {
+			gw_build(i);
+			if (same) gv[i].lo = lo[i], gv[i].hi = hi[i];
+		} else gv[i].card = NULL;
 	for (int k = 0; k < GRID_PAGES; k++)
 		if (!grid_dots[k]) {
 			grid_dots[k] = box(grid_root);
@@ -1427,6 +1466,8 @@ static void grid_toolbar(bool on);
 static void pick_group(int t);
 static void grid_menu(int i);
 static void grid_picker(const char *title, int n, const char *const *words, void (*cb)(int));
+static bool grid_room(void);
+static void grid_full(void);
 /* The edit mode pauses Android Auto / the second projection (its picture's place may change, the toolbar would be under
  * the picture): down as it starts, the same mode up again once it has ended and the stop has gone through */
 static int edit_resume; /* 0 none, 1 Android Auto, 2 the second projection */
@@ -1574,7 +1615,10 @@ static void gw_drag(lv_event_t *e)
 	if (to < 0 && p.x < G.W * 0.05f) to = first > 0 ? first - 1 : 0; /* towards the page before */
 	else if (to < 0 && p.x > G.W * 0.95f) to = last + 1 < gw_n ? last + 1 : gw_n - 1; /* towards the page after */
 	else if (to < 0) to = last;                                           /* after the page's last */
+	gwid_t was[GRID_MAX];
+	memcpy(was, gw, sizeof was);
 	grid_move(i, to);
+	if (!grid_room()) { memcpy(gw, was, sizeof was); grid_pack(); grid_built[0] = 0; grid_full(); return; }
 	grid_commit();
 }
 /* the projection widget's second button (its own tap target: AA's is the card's) */
@@ -1617,7 +1661,7 @@ static void grid_menu(int i)
 	if (g->type == GW_TRIP && (g->arg[0] == TRIP_A || g->arg[0] == TRIP_B)) pick_words[n] = "Reset", pick_list[n++] = 2;
 	if (i > 0) pick_words[n] = "Move earlier", pick_list[n++] = 3;
 	if (i + 1 < gw_n) pick_words[n] = "Move later", pick_list[n++] = 4;
-	pick_words[n] = GP_RED "Remove", pick_list[n++] = 5;
+	if (gw_n > 1) pick_words[n] = GP_RED "Remove", pick_list[n++] = 5; /* (none left would be the default set again) */
 	char title[96];
 	snprintf(title, sizeof title, "%s", g->type == GW_STAT ? bt_stats[g->arg[0]].name : g->type == GW_ACT ? cmdr_car_acts[g->arg[0]].name : gw_type[g->type].name);
 	grid_picker(title, n, pick_words, grid_menu_pick);
@@ -1626,6 +1670,9 @@ static void grid_menu_pick(int k)
 {
 	int i = grid_sel, what = pick_list[k];
 	if (i < 0 || i >= gw_n) return;
+	gwid_t was[GRID_MAX];
+	int was_n = gw_n;
+	memcpy(was, gw, sizeof was);
 	if (what >= 100) gw[i].size = (uint8_t)(what - 100);
 	else if (what == 1) { grid_pick_slot = 0; pick_group(gw[i].type); return; }
 	else if (what >= 10 && what < 13) { grid_pick_slot = what - 10; pick_group(GW_COMBO); return; }
@@ -1633,6 +1680,7 @@ static void grid_menu_pick(int k)
 	else if (what == 3) { gwid_t t = gw[i]; gw[i] = gw[i - 1], gw[i - 1] = t; }
 	else if (what == 4) { gwid_t t = gw[i]; gw[i] = gw[i + 1], gw[i + 1] = t; }
 	else if (what == 5) { memmove(&gw[i], &gw[i + 1], (gw_n - i - 1) * sizeof gw[0]); gw_n--; }
+	if (!grid_room()) { memcpy(gw, was, sizeof was), gw_n = was_n; grid_pack(); grid_full(); return; } /* (past the last page) */
 	grid_commit();
 }
 /* the layout's text still fits the settings' line (else an added widget would have cleared the whole layout) */
@@ -1762,7 +1810,7 @@ static void pick_in_group(int k)
 		const char *gname = cmdr_car_acts[grp].group;
 		for (int a = 0; a < cmdr_car_act_count && n < 200; a++)
 			if (!strcmp(cmdr_car_acts[a].group, gname)) pick_words[n] = cmdr_car_acts[a].name, pick_list[n++] = a;
-		grid_picker(gname, n, pick_words, pick_one);
+		grid_picker(act_group(grp), n, pick_words, pick_one);
 	}
 }
 static void pick_group(int t)
@@ -1774,7 +1822,7 @@ static void pick_group(int t)
 		grid_picker("Figures", n, pick_words, pick_in_group);
 	} else { /* the car panel's groups, in its order (each by its first action) */
 		for (int a = 0; a < cmdr_car_act_count && n < 200; a++)
-			if (!a || strcmp(cmdr_car_acts[a].group, cmdr_car_acts[a - 1].group)) pick_words[n] = cmdr_car_acts[a].group, pick_list[n++] = a;
+			if (!a || strcmp(cmdr_car_acts[a].group, cmdr_car_acts[a - 1].group)) pick_words[n] = act_group(a), pick_list[n++] = a;
 		grid_picker("Buttons", n, pick_words, pick_in_group);
 	}
 }
