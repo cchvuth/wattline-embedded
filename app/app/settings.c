@@ -106,7 +106,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
   st->unit_miles = st->unit_f = st->unit_psi = -1;
   st->basic = false;   // the phone layout's (the F133's): its full layout
   memcpy(st->cards, kCards, sizeof kCards);
-  st->grid_mode = DASH_GRID_BT;
+  st->grid_mode = DASH_GRID_OFF;
   st->grid_bg = 5;
   st->split_card = DASH_CARD_ENERGY, st->ring_page = DASH_RING_POWER;   // its split's card (the battery's), the power ring
   snprintf(st->tz, sizeof st->tz, "%s", cf->tz);
@@ -142,7 +142,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
         else if (!strcmp(k, "unit_f")) st->unit_f = v < 0 ? -1 : !!v;
         else if (!strcmp(k, "unit_psi")) st->unit_psi = v < 0 ? -1 : !!v;
         else if (!strcmp(k, "basic")) st->basic = v;
-        else if (!strcmp(k, "grid_mode")) st->grid_mode = v >= DASH_GRID_OFF && v <= DASH_GRID_ALWAYS ? v : DASH_GRID_BT;
+        else if (!strcmp(k, "grid_mode")) st->grid_mode = v == DASH_GRID_ALWAYS ? v : DASH_GRID_OFF;   // (the grid a layout of its own: the old Bluetooth-only mode is off)
         else if (!strcmp(k, "grid")) { if (strlen(val) < sizeof st->grid) strcpy(st->grid, val); }
         else if (!strcmp(k, "grid_bg")) st->grid_bg = v < 0 ? 0 : v > 30 ? 30 : v;
         else if (!strcmp(k, "trip")) { if (strlen(val) < sizeof st->trip) strcpy(st->trip, val); }
@@ -269,7 +269,7 @@ int settings_save(dash_settings_t *st) {
       size_t k = strlen(text);
       snprintf(text + k, sizeof text - k, "slot%d = %s\n", i, now.slots[i]);
     }
-  if (now.grid_mode != DASH_GRID_BT || now.grid[0] || now.grid_bg != 5) {   // the Bluetooth grid's, once changed
+  if (now.grid_mode != DASH_GRID_OFF || now.grid[0] || now.grid_bg != 5) {   // the Bluetooth grid's, once changed
     size_t k = strlen(text);
     snprintf(text + k, sizeof text - k, "grid_mode = %d\ngrid_bg = %d\n", now.grid_mode, now.grid_bg);
     if (now.grid[0] && !strchr(now.grid, '\n')) k = strlen(text), snprintf(text + k, sizeof text - k, "grid = %s\n", now.grid);

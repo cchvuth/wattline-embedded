@@ -409,6 +409,13 @@ int main(void) {
   run(&c, 50);
   CHECK(c.state == CS_READY && c.level == CMDR_LEAN && dev.last_sub_fields == 9); // (5 one-byte, 130/131 two) the hold lifted on the same tick
   CHECK(dev.types[124] == 1 && dev.connects == 1);
+  {   // the grid shown with WiFi live: its fields from Bluetooth all the same, with what WiFi lacks (the grid takes no
+      // WiFi values): 61 and 66 beside the lean seven (5 one-byte, 130/131 two) = 11 bytes; gone: the lean list again
+    cmdr_fields(&c, (const uint8_t[]){61, 66}, 2, now);
+    CHECK(c.state == CS_READY && c.level == CMDR_LEAN && dev.types[124] == 2 && dev.last_sub_fields == 11);
+    cmdr_fields(&c, NULL, 0, now);
+    CHECK(c.state == CS_READY && dev.types[124] == 3 && dev.last_sub_fields == 9);
+  }
   // A new stream: step aside (a link was up: settle), back with the buttons, data after.
   CHECK(cmdr_step_aside(&c, now) == 3000 && c.state == CS_PAUSED && !dev.linked);
   run(&c, 3000);

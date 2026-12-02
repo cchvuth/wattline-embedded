@@ -83,7 +83,7 @@ static float split_x;             /* the split's card's left edge (the ring left
 /* the settings as last handed over (dash_ui_settings); the screen's edits go back through save() */
 static dash_settings_t ST = {.minor_figures = true, .brightness_pct = 80, .follow_car = true, .unit_miles = -1, .unit_f = -1, .unit_psi = -1,
 			      .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G},
-			      .grid_mode = DASH_GRID_BT, .grid_bg = 5};
+			      .grid_mode = DASH_GRID_OFF, .grid_bg = 5};
 
 /* what this unit is called in its own texts: the Dash, or the phone layout's screen */
 #if DASH_PHONE_LAYOUT
@@ -3719,11 +3719,10 @@ static void tz_tap(lv_event_t *e)
 	tz_look();
 	save(DASH_SETTINGS_SAVE);
 }
-/* the Bluetooth grid's mode: while Bluetooth is the only source, always, never (a tap, the next) */
+/* the layout: the full one, basic (the phone layout's: the F133), or the grid of widgets (a tap, the next) */
 static void grid_look(void)
 {
-	static const char *const w[3] = {[DASH_GRID_OFF] = "Off", [DASH_GRID_BT] = "Bluetooth only", [DASH_GRID_ALWAYS] = "Always"};
-	set_text(lv_obj_get_child(set_grid_btn, 0), "%s", w[ST.grid_mode >= 0 && ST.grid_mode <= 2 ? ST.grid_mode : DASH_GRID_BT]);
+	set_text(lv_obj_get_child(set_grid_btn, 0), "%s", ST.grid_mode == DASH_GRID_ALWAYS ? "Grid" : G.phone && ST.basic ? "Basic" : "Full");
 }
 /* the grid's cards' white: 0, 5, 10, 15, 20, 30 % (a tap, the next) */
 static void grid_bg_look(void) { set_text(lv_obj_get_child(set_grid_bg_btn, 0), "%d %%", ST.grid_bg); }
@@ -3740,7 +3739,9 @@ static void grid_bg_tap(lv_event_t *e)
 static void grid_mode_tap(lv_event_t *e)
 {
 	(void)e;
-	ST.grid_mode = ST.grid_mode == DASH_GRID_BT ? DASH_GRID_ALWAYS : ST.grid_mode == DASH_GRID_ALWAYS ? DASH_GRID_OFF : DASH_GRID_BT;
+	if (ST.grid_mode == DASH_GRID_ALWAYS) ST.grid_mode = DASH_GRID_OFF, ST.basic = false;           /* grid -> full */
+	else if (G.phone && !ST.basic) ST.basic = true;                                                  /* full -> basic */
+	else ST.grid_mode = DASH_GRID_ALWAYS, ST.basic = false;                                          /* basic (the Dash: full) -> grid */
 	grid_look();
 	save(DASH_SETTINGS_SAVE);
 }
@@ -4383,8 +4384,9 @@ static void settings_build(void)
 	switch_row(c, "Tyre pressure in psi", 11, cw);
 	switch_row(c, "24-hour clock", 1, cw); /* the zone's name on a button: a tap, the next */
 	set_tz_btn = button_row(c, text_block(c, "Time zone", "The arrival and charge clocks, summer time included"), "UTC", tz_tap, cw);
-	set_grid_btn = button_row(c, text_block(c, "Widget grid", "Your own widgets on four rows, for driving on Bluetooth alone (ScanMyTesla mode off). A long press on it edits them"),
-				  "Bluetooth only", grid_mode_tap, cw); /* (its widest word: the row's text sized round it) */
+	set_grid_btn = button_row(c, text_block(c, "Layout", G.phone ? "Full, basic (bigger cards), or a grid of your own widgets: a long press on it edits them"
+						      : "Full, or a grid of your own widgets: a long press on it edits them"),
+				  "Basic", grid_mode_tap, cw); /* (its widest word: the row's text sized round it) */
 	set_grid_bg_btn = button_row(c, text_block(c, "Widget background", "How light the widgets' cards are over the black"), "30 %", grid_bg_tap, cw);
 	/* the networks, two columns across the page: the status and the saved ones; what is in range (settings_fill_nets) */
 	float nw = w - xp - pad, ncw = (nw - PB(32)) / 2;

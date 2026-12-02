@@ -184,22 +184,34 @@ static int subscribe(cmdr_t *c, int level, int64_t now) {
     return 0;
   }
   int e;
-  int grid = level == CMDR_FULL && c->grid_n;   // the Bluetooth grid shows: only what it shows
-  n = grid ? cmdr_subscribe(m, c->grid_fields, c->grid_n)
+  // The grid shows: only what it shows, from Bluetooth whatever WiFi does (the grid takes no WiFi values); with WiFi
+  // live, with what WiFi lacks (the route, recirculation) for the dash's own
+  int grid = level >= CMDR_LEAN && c->grid_n;
+  uint8_t gf[sizeof c->grid_fields + sizeof cmdr_lean_fields];
+  size_t gn = 0;
+  if (grid) {
+    uint8_t has[256 / 8] = {0};
+    for (size_t i = 0; i < c->grid_n; i++) has[c->grid_fields[i] >> 3] |= (uint8_t)(1 << (c->grid_fields[i] & 7));
+    for (size_t i = 0; level == CMDR_LEAN && i < sizeof cmdr_lean_fields; i++)
+      has[cmdr_lean_fields[i] >> 3] |= (uint8_t)(1 << (cmdr_lean_fields[i] & 7));
+    for (int f = 1; f < 256 && gn < sizeof gf; f++)
+      if (has[f >> 3] >> (f & 7) & 1) gf[gn++] = (uint8_t)f;
+  }
+  n = grid ? cmdr_subscribe(m, gf, gn)
       : level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields)
                            : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields);
   if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
   if (c->sub_status) {   // a Commander that refuses the newer fields: the rest without them
-    uint8_t old[sizeof c->grid_fields];
+    uint8_t old[sizeof gf];
     size_t k = 0;
-    for (size_t i = 0; grid && i < c->grid_n; i++)   // (the grid's: those under the first newer one, 130)
-      if (c->grid_fields[i] < 130) old[k++] = c->grid_fields[i];
+    for (size_t i = 0; grid && i < gn; i++)   // (the grid's: those under the first newer one, 130)
+      if (gf[i] < 130) old[k++] = gf[i];
     n = grid ? cmdr_subscribe(m, old, k)
         : level == CMDR_LEAN ? cmdr_subscribe(m, cmdr_lean_fields, sizeof cmdr_lean_fields - CMDR_LEAN_NEWER)
                              : cmdr_subscribe(m, cmdr_all_fields, sizeof cmdr_all_fields - CMDR_NEWER);
     if ((e = request(c, m, n, &c->sub_status, r, &rn))) return e;
   }
-  c->push_info = level == CMDR_FULL ? "subscribed" : "subscribed to the route and recirculation only";
+  c->push_info = grid ? "subscribed to what the grid shows" : level == CMDR_FULL ? "subscribed" : "subscribed to the route and recirculation only";
   // A field is pushed when it changes: ask for what it has now (48, read-only).
   uint64_t st;
   n = cmdr_trigger_push_req(m);
@@ -494,13 +506,14 @@ void cmdr_wifi(cmdr_t *c, int live, int trying, int64_t now) {
   c->data_at = now + c->cfg.rejoin_ms;
 }
 
-// The grid's fields: kept, and a full session subscribed again when they changed (a page turned, a widget added)
+// The grid's fields: kept, and a session with car data subscribed again at its level when they changed (a page turned,
+// a widget added, the grid shown or gone)
 void cmdr_fields(cmdr_t *c, const uint8_t *f, size_t n, int64_t now) {
   if (n > sizeof c->grid_fields) n = sizeof c->grid_fields;
   if (n == c->grid_n && !memcmp(f, c->grid_fields, n)) return;
   memcpy(c->grid_fields, f, n);
   c->grid_n = n;
-  if (c->state == CS_READY && c->level == CMDR_FULL && subscribe(c, CMDR_FULL, now)) cmdr_link_lost(c, now);
+  if (c->state == CS_READY && c->level >= CMDR_LEAN && subscribe(c, c->level, now)) cmdr_link_lost(c, now);
 }
 
 void cmdr_wifi_first(cmdr_t *c, int on, int64_t now) {

@@ -246,8 +246,14 @@ void bridge_fill(dash_state_t *s, const car_t *c, const link_t *l, const bt_view
 
   route(s, c, bt, in);
 
-  // The Bluetooth grid's figures and text (docs/GRID.md)
-  bt_stats_eval(c, s->gs);
+  // The Bluetooth grid's figures and text (docs/GRID.md): from Bluetooth alone (owner: no WiFi values in the grid), a car
+  // state only the Commander's pushes write, beside the dash's own (which takes the WiFi stream first)
+  static car_t btc;
+  static bool btc_made;
+  if (!btc_made || (btc.p.bt_up && !c->p.bt_up)) car_init(&btc), btc_made = true;   // (Bluetooth gone: its values too)
+  btc.car = c->car, btc.kph = c->kph, btc.p.car_kph = c->p.car_kph, btc.p.car_kph_known = c->p.car_kph_known;
+  if (c->p.bt_up) btc.p.bt = c->p.bt, btc.p.bt_up = true, car_apply_bt(&btc, now);
+  bt_stats_eval(&btc, s->gs);
   _Static_assert(DS_TXT == CMDR_TXT && sizeof s->gtxt[0] == CMDR_TXT_LEN, "the grid's text: one per Commander field");
   for (int t = 0; t < DS_TXT; t++) text(s->gtxt[t], sizeof s->gtxt[t], bt->txt[t]);
 }

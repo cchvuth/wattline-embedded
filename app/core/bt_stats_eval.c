@@ -66,7 +66,6 @@ void bt_stats_eval(const car_t *c, float out[BS_COUNT]) {
   out[BS_PACK_V] = v;
   out[BS_PACK_A] = a;
   if (!isnan(v) && !isnan(a)) out[BS_POWER] = v * a / 1000;
-  else if (c->wifi_live) out[BS_POWER] = d(c->pack_kw);   // the grid with WiFi live ("always"): the stream's
   out[BS_MAX_DISCHARGE] = u(c, 33, 0.01);
   out[BS_MAX_REGEN] = d(c->regen_max_kw);
   out[BS_LV_V] = z(c, 77, 0.01);   // the charging group's three are zigzagged
@@ -77,8 +76,7 @@ void bt_stats_eval(const car_t *c, float out[BS_COUNT]) {
   out[BS_REGEN_TOTAL] = u(c, 47, 0.001);
   out[BS_USED_TOTAL] = u(c, 48, 0.001);
 
-  bool wl = c->wifi_live;   // with WiFi live the car state has these from the stream (the grid "always")
-  if (c->p.bt.has[61] || wl) out[BS_SPEED] = d(c->speed);
+  if (c->p.bt.has[61]) out[BS_SPEED] = d(c->speed);
   out[BS_FRONT_KW] = c->car && c->car->rwd ? NAN : d(c->front_kw);
   out[BS_REAR_KW] = d(c->rear_kw);
   out[BS_PEDAL] = d(c->pedal_pct);
@@ -86,15 +84,15 @@ void bt_stats_eval(const car_t *c, float out[BS_COUNT]) {
   out[BS_STATOR_F] = c->car && c->car->rwd ? NAN : z(c, 58, 1);
   out[BS_STATOR_R] = z(c, 59, 1);
   if (c->gear) out[BS_GEAR] = (float)c->gear;
-  if (c->p.bt.has[65] || wl) out[BS_BRAKE] = c->braking ? 1.0f : 0.0f;
+  if (c->p.bt.has[65]) out[BS_BRAKE] = c->braking ? 1.0f : 0.0f;
 
   out[BS_OUTSIDE] = d(c->outside_c);
   out[BS_CABIN] = d(c->cabin_c1);
   out[BS_FAN] = u(c, 88, 1);
   out[BS_HVAC] = on(c, 91);
   out[BS_AC] = on(c, 102);
-  out[BS_RECIRC] = raw(c, 101, &x) ? ((x & 0x7f) == 1 ? 1.0f : 0.0f) : wl ? (c->hvac_on && c->recirc_on ? 1.0f : 0.0f) : NAN;
-  if (c->p.bt.has[98] || wl) out[BS_DEFOG] = c->defog ? (c->defog[3] == 'R' ? 2.0f : 1.0f) : 0.0f;
+  out[BS_RECIRC] = raw(c, 101, &x) ? ((x & 0x7f) == 1 ? 1.0f : 0.0f) : NAN;
+  if (c->p.bt.has[98]) out[BS_DEFOG] = c->defog ? (c->defog[3] == 'R' ? 2.0f : 1.0f) : 0.0f;
   for (int i = 0; i < 5; i++) out[BS_SEAT_FL + i] = u(c, 93 + i, 1);
   out[BS_COOL_FL] = u(c, 103, 1);
   out[BS_COOL_FR] = u(c, 104, 1);
@@ -107,11 +105,11 @@ void bt_stats_eval(const car_t *c, float out[BS_COUNT]) {
   out[BS_SPEED_LIMIT] = d(c->speed_limit);
   out[BS_FOLLOW] = u(c, 109, 1);
   if (c->hands_on >= 0 && c->p.bt.has[108]) out[BS_HANDS_ON] = (float)c->hands_on;
-  out[BS_BLIND_L] = c->p.bt.has[106] || wl ? (c->blind_l ? 1.0f : 0.0f) : NAN;
-  out[BS_BLIND_R] = c->p.bt.has[107] || wl ? (c->blind_r ? 1.0f : 0.0f) : NAN;
+  out[BS_BLIND_L] = c->p.bt.has[106] ? (c->blind_l ? 1.0f : 0.0f) : NAN;
+  out[BS_BLIND_R] = c->p.bt.has[107] ? (c->blind_r ? 1.0f : 0.0f) : NAN;
 
   const bool door[6] = {c->door_fl, c->door_fr, c->door_rl, c->door_rr, c->frunk, c->trunk};
-  for (int i = 0; i < 6; i++) out[BS_DOOR_FL + i] = c->p.bt.has[113 + i] || wl ? (door[i] ? 1.0f : 0.0f) : NAN;
+  for (int i = 0; i < 6; i++) out[BS_DOOR_FL + i] = c->p.bt.has[113 + i] ? (door[i] ? 1.0f : 0.0f) : NAN;
   out[BS_LOCKED] = on(c, 119);
   out[BS_LOW_BEAM] = lamp(c, 81);
   out[BS_HIGH_BEAM] = lamp(c, 82);

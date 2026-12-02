@@ -60,7 +60,7 @@ typedef struct {
 	char grid[1600];          /* its widgets, in order ("" the default set): ui/grid.c's text */
 	char trip[200];           /* its trips' counts, kept across restarts (ui/grid.c's text; "" none yet) */
 } dash_settings_t;
-enum { DASH_GRID_OFF, DASH_GRID_BT, DASH_GRID_ALWAYS }; /* never; while Bluetooth is the only source (the default); always */
+enum { DASH_GRID_OFF, DASH_GRID_BT, DASH_GRID_ALWAYS }; /* the layout's: not the grid (the default); (retired: read as off); the grid */
 /* the basic layout's cards, as the app's (main.dart _basicRow, kBasicCards: G is its drive card) */
 enum { DASH_CARD_ENERGY, DASH_CARD_G, DASH_CARD_CAR, DASH_CARD_BUTTONS, DASH_CARD_ROUTE, DASH_CARD_POWER, DASH_CARDS };
 /* the ring's faces (main.dart _ring's pages): the power ring, the speedometer (widgets.dart _Speedo) */

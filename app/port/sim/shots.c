@@ -164,8 +164,9 @@ static int expect(bool ok, const char *what)
 }
 
 /* Taps the button whose label reads [text] (as a finger would): 1 found. */
-static int tap_label(lv_obj_t *o, const char *text)
+static int tap_label(lv_obj_t *o, const char *text) /* (shown ones only, as a finger: not a panel hidden for deletion) */
 {
+	if (lv_obj_is_hidden(o)) return 0;
 	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
 		lv_obj_t *c = lv_obj_get_child(o, i);
 		if (lv_obj_check_type(c, &lv_label_class) && !strcmp(lv_label_get_text(c), text)) {
@@ -787,12 +788,24 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "grid-edit-menu", &s, -1);
 		bad |= expect(tap_label(lv_layer_top(), "   4x2") && saves >= 1 && !strncmp(saved.grid, "speed:4x2;", 10),
 			      "the grid's menu: the speedometer at 4x2, saved");
+		clock_ms += 800;
+		bad |= expect(tap_label(lv_layer_top(), "Undo") && !strncmp(saved.grid, "speed:2x2;", 10), "the grid's Undo: the 2x2 back, saved");
+		bad |= shot(d, out, "grid-undone", &s, -1); /* (a frame: built again) */
+		clock_ms += 800;
+		touch(W / 10, H / 4, 48);
+		clock_ms += 800; /* (the picker takes no tap in its first 300 ms) */
+		bad |= expect(tap_label(lv_layer_top(), "   4x2") && !strncmp(saved.grid, "speed:4x2;", 10), "the grid's menu again: 4x2");
 		bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's edit mode: Done");
 		bad |= shot(d, out, "grid-edited", &s, -1);
 		/* the default set back from an empty layout */
 		st.grid[0] = 0;
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-default", &s, -1);
+		clock_ms += 800;
+		swipe(W * 3 / 4, H / 2, W / 4, H / 2); /* its second page: the details and the controls */
+		bad |= shot(d, out, "grid-default-2", &s, -1);
+		clock_ms += 800;
+		swipe(W / 4, H / 2, W * 3 / 4, H / 2);
 		{ /* the buttons lit as the car is: the trunk open, the driver's seat heater on, locked, recirculation off (Fresh
 		   * lit), the follow distance at 3, a massage running, the press out on Frunk (its edge) */
 			dash_state_t b = s;
@@ -807,6 +820,10 @@ int main(int argc, char **argv)
 				 "act:2x2:Autopilot|Follow Distance;act:2x2:Seat Massage|Left Seat Massage;act:1x1:Open|Glovebox");
 			dash_ui_settings(&st);
 			bad |= shot(d, out, "grid-buttons-lit", &b, -1);
+			b.gs[BS_FOLLOW] = 6, b.press_pending = -1; /* past the 2x2's four choices: its word over them (no press out:
+			                                            * the spinner's animation stays out of the partial-redraw check) */
+			clock_ms += 500;
+			bad |= shot(d, out, "grid-buttons-follow-6", &b, -1);
 			st.grid[0] = 0;
 			dash_ui_settings(&st);
 		}
@@ -830,6 +847,30 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "grid-bg-20", &s, -1);
 		st.grid_bg = 5;
 		dash_ui_settings(&st);
+		{ /* pages hold their widgets: the range on the second page though the first has room; one removed from the first
+		   * page, the range stays on the second (nothing comes over) */
+			lv_obj_t *gr = dash_ui_grid();
+			snprintf(st.grid, sizeof st.grid, "%s", "stat:2x2:soc;stat:2x2:power;|;stat:2x1:range");
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-pages", &s, -1);
+			bad |= expect(!find_shown_label(gr, "RANGE"), "the grid's pages: the range kept on its own page");
+			saves = 0;
+			clock_ms += 800;
+			touch(W / 10, H / 4, 900); /* the edit mode */
+			bad |= shot(d, out, "grid-pages-edit", &s, -1); /* (a frame: the edit mode's rows built) */
+			clock_ms += 800;
+			touch(W / 10, H / 4, 48); /* the first widget's menu */
+			bad |= shot(d, out, "grid-pages-menu", &s, -1); /* (laid out: the menu's rows where they show) */
+			clock_ms += 800; /* (the picker takes no tap in its first 300 ms) */
+		bad |= expect(tap_label(lv_layer_top(), "Remove") && saves >= 1 && !strcmp(saved.grid, "stat:2x2:power;|;stat:2x1:range"),
+				      "the grid's pages: a widget removed from the first, the second's stays there");
+			bad |= shot(d, out, "grid-pages-removed", &s, -1);
+			bad |= expect(!find_shown_label(gr, "RANGE"), "the grid's pages: nothing came over");
+			bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's pages: Done");
+			st.grid[0] = 0;
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-pages-default", &s, -1); /* (a frame: the default set built again) */
+		}
 		{ /* drag and drop: a long press on the speedometer (the edit mode), then dragged onto the battery: it takes its place */
 			lv_obj_t *gr = dash_ui_grid(); /* the grid's own layer (the dash stays under it) */
 			lv_obj_t *sp = find_shown_label(gr, "km/h"), *bat = find_shown_label(gr, "282 km");
