@@ -948,6 +948,18 @@ int main(int argc, char **argv)
 			clock_ms += 800;
 			bad |= expect(tap_label(lv_layer_top(), "Undo") && !saved.grid[0], "the grid's handle: undone (the default set again)");
 			bad |= shot(d, out, "grid-handle-undone", &s, -1);
+			{ /* the handle pulled left (to shrink) on a grid of two pages: no page turned under it */
+				lv_obj_t *sp2 = find_shown_label(gr, "km/h");
+				lv_area_t b = {0};
+				if (sp2) lv_obj_get_coords(lv_obj_get_parent(sp2), &b);
+				clock_ms += 800;
+				swipe(b.x2 - 6, b.y2 - 6, b.x1 + 4, b.y2 - 6);
+				bad |= shot(d, out, "grid-handle-left", &s, -1);
+				bad |= expect(sp2 && find_shown_label(gr, "km/h"), "the grid's handle pulled left: the page kept");
+				clock_ms += 800;
+				tap_label(lv_layer_top(), "Undo");
+				bad |= shot(d, out, "grid-handle-left-undone", &s, -1);
+			}
 			lv_obj_t *lk = find_shown_label(gr, "Lock");
 			lv_area_t l = {0};
 			if (lk) lv_obj_get_coords(lv_obj_get_parent(lk), &l);

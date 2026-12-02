@@ -256,8 +256,7 @@ static void grid_geom(void)
 	GG.bar = fmaxf(ch * 0.4f, fminf(53, ch * 0.5f));
 	GG.ch = grid_edit ? ch - (GG.bar + m) / 4 : ch;
 }
-/* Packs the list: each widget in the first free place of the current page, row by row; one that fits no more starts
- * the next page. A widget wider than the grid is cut to it. */
+/* Places the widgets (grid_pack, below): each at its own place, the edited one first, the rest making room. */
 static int gw_fix = -1; /* the widget an edit has just placed or resized: it keeps its place, the others make room */
 static bool cells_free(uint8_t u[4][32], int c, int r, int w, int h)
 {
@@ -1582,7 +1581,7 @@ static void gw_set(int i, const dash_state_t *s)
 static void gedge(int i)
 {
 	if (!gv[i].card) return;
-	if (grid_edit && (i == drop_i || (drag_on && i == drag_i))) border(gv[i].card, ACCENT, px(2));
+	if (grid_edit && (i == drop_i || i == resize_i || (drag_on && i == drag_i))) border(gv[i].card, ACCENT, px(2));
 	else if (grid_edit) border(gv[i].card, W38, px(1.5f));
 	else if (gw[i].type == GW_ACT && gv[i].pend) border(gv[i].card, ACCENT, px(2)); /* (its press out) */
 	else if (gw[i].type == GW_ACT) border(gv[i].card, W12, 1);
@@ -1666,7 +1665,7 @@ static void grid_commit(void)
 		}
 	char now[sizeof ST.grid];
 	grid_text(now, sizeof now);
-	if (!now[0] && gw_n) { grid_built[0] = 0; grid_full(); return; } /* (past the line: the layout as saved, built again) */
+	if (!now[0] && gw_n) { gw_fix = -1; grid_built[0] = 0; grid_full(); return; } /* (past the line: the layout as saved, built again) */
 	if (strcmp(now, ST.grid)) memcpy(grid_undo, ST.grid, sizeof grid_undo), grid_can_undo = true; /* (no change: Undo kept) */
 	memcpy(ST.grid, now, sizeof ST.grid);
 	save(DASH_SETTINGS_SAVE);
@@ -1676,7 +1675,7 @@ static void grid_commit(void)
 static void grid_swipe(lv_event_t *e)
 {
 	(void)e;
-	if (grid_edit && drag_i >= 0) return; /* the edit mode: a finger on a card drags it, it turns no page */
+	if (grid_edit && (drag_i >= 0 || resize_i >= 0)) return; /* the edit mode: a finger on a card or its handle turns no page */
 	if (gpj) return;                      /* the phone's picture on this page: kept in view (a swipe over it is the phone's) */
 	lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
 	if (d == LV_DIR_LEFT || d == LV_DIR_RIGHT) grid_swiped_at = lv_tick_get() | 1;
@@ -1779,9 +1778,6 @@ static void gw_opt_tap(lv_event_t *e)
 		if (k >= 0) press(ACT_COUNT + cmdr_car_acts[k].first);
 	}
 }
-/* The edit mode's drag and drop: a card follows the finger once it has moved a little; dropped on another, it takes
- * that one's place in the list (the others move along); on an empty spot, it goes after the page's last; at the
- * screen's left or right edge, towards the page before or after. A drag is no tap. */
 /* The edit mode's corner handle: dragged, the card takes the size of its own nearest the finger (shown as it goes);
  * lifted, it keeps it (refused when the grid has no room: as it was). */
 static void gw_resize(lv_event_t *e)
@@ -1794,6 +1790,7 @@ static void gw_resize(lv_event_t *e)
 	const gwid_t *g = &gw[i];
 	if (code == LV_EVENT_PRESSED) {
 		resize_i = i, pick = g->size, edit_touch_at = lv_tick_get();
+		lv_indev_get_point(lv_indev_active(), &press_from);
 		lv_obj_get_coords(gv[i].card, &at);
 		return;
 	}
@@ -1821,7 +1818,14 @@ static void gw_resize(lv_event_t *e)
 	}
 	resize_i = -1;
 	grid_swiped_at = lv_tick_get() | 1; /* (the release is no tap) */
-	if (code != LV_EVENT_RELEASED || pick == g->size) { grid_built[0] = 0; return; } /* (as it was, built again) */
+	if (code != LV_EVENT_RELEASED || !grid_edit || !grid_shown) { grid_built[0] = 0; return; } /* (as it was, built again) */
+	if (pick == g->size) { /* no size change: a tap on the corner, the widget's menu (the handles cover much of a 1x1) */
+		grid_built[0] = 0;
+		lv_point_t q;
+		lv_indev_get_point(lv_indev_active(), &q);
+		if (abs(q.x - press_from.x) + abs(q.y - press_from.y) < GG.ch * 0.15f) grid_menu(i);
+		return;
+	}
 	gwid_t was[GRID_MAX];
 	memcpy(was, gw, sizeof was);
 	gsz_t o = {gv[i].w, gv[i].h}, z = gw_type[g->type].sz[pick];
@@ -1834,6 +1838,9 @@ static void gw_resize(lv_event_t *e)
 	if (!grid_room()) { memcpy(gw, was, sizeof was); gw_fix = -1; grid_pack(); grid_built[0] = 0; grid_full(); return; }
 	grid_commit();
 }
+/* The edit mode's drag and drop: a card follows the finger once it has moved a little, over every page; held at the
+ * screen's left or right edge the page turns under it. Let go, it takes the cells under its corner (those there make
+ * room; one of its size swaps with it). A drag is no tap. */
 static void gw_drag(lv_event_t *e)
 {
 	int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -1875,13 +1882,15 @@ static void gw_drag(lv_event_t *e)
 			else if (dir > 0 && grid_at + 1 < grid_pages) grid_show_page(grid_at + 1);
 			else if (dir > 0 && grid_pages < GRID_PAGES) drag_new_page = true; /* (dropped now: a page of its own) */
 		}
-		drop_i = -1; /* the card it would drop on: outlined */
-		for (int j = 0; j < gw_n; j++) {
-			if (j == i || gv[j].page != grid_at || !gv[j].card) continue;
-			lv_area_t a;
-			lv_obj_get_coords(gv[j].card, &a);
-			if (p.x >= a.x1 && p.x <= a.x2 && p.y >= a.y1 && p.y <= a.y2) drop_i = j;
-		}
+		drop_i = -1; /* the widget at the cells it would land on (its corner's): outlined */
+		gsz_t dz = gw_type[gw[i].type].sz[gw[i].size];
+		int dw = dz.w < GG.cols ? dz.w : GG.cols, dh = dz.h;
+		int dc = (int)lroundf((p.x - grab.x - GG.x0) / (GG.cw + GG.gap)), dr = (int)lroundf((p.y - grab.y - GG.y0) / (GG.ch + GG.gap));
+		dc = dc < 0 ? 0 : dc + dw > GG.cols ? GG.cols - dw : dc, dr = dr < 0 ? 0 : dr + dh > 4 ? 4 - dh : dr;
+		for (int j = 0; j < gw_n && !drag_new_page; j++)
+			if (j != i && gv[j].page == grid_at && gv[j].card && gv[j].col < dc + dw && dc < gv[j].col + gv[j].w &&
+			    gv[j].row < dr + dh && dr < gv[j].row + gv[j].h)
+				drop_i = j;
 		for (int j = 0; j < gw_n; j++) gedge(j);
 		return;
 	}
@@ -1898,9 +1907,12 @@ static void gw_drag(lv_event_t *e)
 	int w = z.w < GG.cols ? z.w : GG.cols, h = z.h;
 	int c = (int)lroundf((p.x - grab.x - GG.x0) / (GG.cw + GG.gap)), r = (int)lroundf((p.y - grab.y - GG.y0) / (GG.ch + GG.gap));
 	c = c < 0 ? 0 : c + w > GG.cols ? GG.cols - w : c, r = r < 0 ? 0 : r + h > 4 ? 4 - h : r;
+	if (!grid_edit || !grid_shown) { grid_built[0] = 0; return; } /* (the edit mode or the grid gone mid-drag) */
+	if (drag_new_page) c = r = 0;                                   /* a new page: its first cells, and shown */
 	gwid_t was[GRID_MAX];
 	memcpy(was, gw, sizeof was);
 	int npg = drag_new_page ? grid_pages : grid_at;
+	if (drag_new_page) grid_at = npg;
 	for (int j = 0; j < gw_n; j++) /* onto a widget of its size, at its place: the two swap places */
 		if (j != i && gv[j].page == npg && gv[j].col == c && gv[j].row == r && gv[j].w == w && gv[j].h == h) {
 			gw[j].page = gw[i].page, gw[j].col = gw[i].col, gw[j].row = gw[i].row;
