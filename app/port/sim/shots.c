@@ -793,15 +793,15 @@ int main(int argc, char **argv)
 		clock_ms += 800;
 		touch(W / 10, H / 4, 48);
 		bad |= shot(d, out, "grid-edit-menu", &s, -1);
-		bad |= expect(tap_label(lv_layer_top(), "   4x2") && saves >= 1 && !strncmp(saved.grid, "speed:4x2;", 10),
+		bad |= expect(tap_label(lv_layer_top(), "   4x2") && saves >= 1 && !strncmp(saved.grid, "speed:4x2@0,0;", 14),
 			      "the grid's menu: the speedometer at 4x2, saved");
 		clock_ms += 800;
-		bad |= expect(tap_label(lv_layer_top(), "Undo") && !strncmp(saved.grid, "speed:2x2;", 10), "the grid's Undo: the 2x2 back, saved");
+		bad |= expect(tap_label(lv_layer_top(), "Undo") && !strncmp(saved.grid, "speed:2x2", 9), "the grid's Undo: the 2x2 back, saved");
 		bad |= shot(d, out, "grid-undone", &s, -1); /* (a frame: built again) */
 		clock_ms += 800;
 		touch(W / 10, H / 4, 48);
 		clock_ms += 800; /* (the picker takes no tap in its first 300 ms) */
-		bad |= expect(tap_label(lv_layer_top(), "   4x2") && !strncmp(saved.grid, "speed:4x2;", 10), "the grid's menu again: 4x2");
+		bad |= expect(tap_label(lv_layer_top(), "   4x2") && !strncmp(saved.grid, "speed:4x2@0,0;", 14), "the grid's menu again: 4x2");
 		bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's edit mode: Done");
 		bad |= shot(d, out, "grid-edited", &s, -1);
 		/* the default set back from an empty layout */
@@ -869,7 +869,7 @@ int main(int argc, char **argv)
 			touch(W / 10, H / 4, 48); /* the first widget's menu */
 			bad |= shot(d, out, "grid-pages-menu", &s, -1); /* (laid out: the menu's rows where they show) */
 			clock_ms += 800; /* (the picker takes no tap in its first 300 ms) */
-		bad |= expect(tap_label(lv_layer_top(), "Remove") && saves >= 1 && !strcmp(saved.grid, "stat:2x2:power;|;stat:2x1:range"),
+		bad |= expect(tap_label(lv_layer_top(), "Remove") && saves >= 1 && !strcmp(saved.grid, "stat:2x2@2,0:power;|;stat:2x1@0,0:range"), /* (the power where it was) */
 				      "the grid's pages: a widget removed from the first, the second's stays there");
 			bad |= shot(d, out, "grid-pages-removed", &s, -1);
 			bad |= expect(!find_shown_label(gr, "RANGE"), "the grid's pages: nothing came over");
@@ -877,6 +877,97 @@ int main(int argc, char **argv)
 			st.grid[0] = 0;
 			dash_ui_settings(&st);
 			bad |= shot(d, out, "grid-pages-default", &s, -1); /* (a frame: the default set built again) */
+		}
+		{ /* places kept: the speedometer made bigger, the power in its way moves on, the battery keeps its place;
+		   * smaller again, nothing comes into the room it leaves (the power stays where it went) */
+			snprintf(st.grid, sizeof st.grid, "%s", "speed:2x2@0,0;power:2x2@2,0;battery:2x2@4,0");
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-places", &s, -1);
+			saves = 0;
+			clock_ms += 800;
+			touch(W / 10, H / 4, 900);
+			bad |= shot(d, out, "grid-places-edit", &s, -1);
+			clock_ms += 800;
+			touch(W / 10, H / 4, 48);
+			bad |= shot(d, out, "grid-places-menu", &s, -1);
+			clock_ms += 800;
+			bad |= expect(tap_label(lv_layer_top(), "   4x2") && strstr(saved.grid, "speed:4x2@0,0") && strstr(saved.grid, "battery:2x2@4,0") &&
+				      !strstr(saved.grid, "power:2x2@2,0"), "the grid's places: bigger, the power in its way moved on");
+			char moved[64] = "";
+			const char *pw = strstr(saved.grid, "power:2x2@");
+			if (pw) snprintf(moved, sizeof moved, "%.*s", (int)strcspn(pw, ";"), pw);
+			bad |= shot(d, out, "grid-places-bigger", &s, -1);
+			clock_ms += 800;
+			touch(W / 10, H / 4, 48);
+			bad |= shot(d, out, "grid-places-menu-2", &s, -1);
+			clock_ms += 800;
+			bad |= expect(tap_label(lv_layer_top(), "   2x2") && strstr(saved.grid, "speed:2x2@0,0") && moved[0] && strstr(saved.grid, moved) &&
+				      strstr(saved.grid, "battery:2x2@4,0"), "the grid's places: smaller, the others where they were");
+			bad |= shot(d, out, "grid-places-smaller", &s, -1);
+			bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's places: Done");
+			st.grid[0] = 0;
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-places-default", &s, -1);
+		}
+		{ /* the top-left handle: a 2x2 figure at column 2 pulled left a card's width: 4x2 from column 0, its bottom-right
+		   * corner where it was */
+			lv_obj_t *gr = dash_ui_grid();
+			snprintf(st.grid, sizeof st.grid, "%s", "stat:2x2@2,0:range");
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-tl", &s, -1);
+			saves = 0;
+			lv_obj_t *cap = find_shown_label(gr, "RANGE");
+			lv_area_t a = {0};
+			if (cap) lv_obj_get_coords(lv_obj_get_parent(cap), &a);
+			clock_ms += 800;
+			touch((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 900); /* the edit mode */
+			bad |= shot(d, out, "grid-tl-edit", &s, -1);
+			clock_ms += 800;
+			swipe(a.x1 + 6, a.y1 + 6, a.x1 + 6 - (a.x2 - a.x1), a.y1 + 6);
+			bad |= expect(cap && saves >= 1 && !strcmp(saved.grid, "stat:4x2@0,0:range"), "the grid's top-left handle: 4x2 from column 0");
+			bad |= shot(d, out, "grid-tl-resized", &s, -1);
+			bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's top-left handle: Done");
+			st.grid[0] = 0;
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-tl-default", &s, -1);
+		}
+		{ /* the edit mode's corner handle: the speedometer dragged twice as wide (4x2), saved; Undo. A card held at the
+		   * screen's right edge: the next page; dropped there, it is on it */
+			lv_obj_t *gr = dash_ui_grid();
+			saves = 0;
+			clock_ms += 800;
+			touch(W / 10, H / 4, 900); /* the edit mode */
+			bad |= shot(d, out, "grid-handles", &s, -1);
+			lv_obj_t *sp = find_shown_label(gr, "km/h");
+			lv_area_t a = {0};
+			if (sp) lv_obj_get_coords(lv_obj_get_parent(sp), &a);
+			clock_ms += 800;
+			swipe(a.x2 - 6, a.y2 - 6, a.x2 + (a.x2 - a.x1), a.y2 - 6);
+			bad |= expect(sp && saves >= 1 && !strncmp(saved.grid, "speed:4x2@0,0;", 14), "the grid's handle: the speedometer at 4x2");
+			bad |= shot(d, out, "grid-handle-resized", &s, -1);
+			clock_ms += 800;
+			bad |= expect(tap_label(lv_layer_top(), "Undo") && !saved.grid[0], "the grid's handle: undone (the default set again)");
+			bad |= shot(d, out, "grid-handle-undone", &s, -1);
+			lv_obj_t *lk = find_shown_label(gr, "Lock");
+			lv_area_t l = {0};
+			if (lk) lv_obj_get_coords(lv_obj_get_parent(lk), &l);
+			clock_ms += 800;
+			finger_at = (lv_point_t){(l.x1 + l.x2) / 2, (l.y1 + l.y2) / 2}, finger_down = true; /* down on Lock */
+			lv_indev_read(finger);
+			for (int k = 1; k <= 8; k++) /* to the right edge */
+				clock_ms += 16, finger_at.x = (l.x1 + l.x2) / 2 + (W - 4 - (l.x1 + l.x2) / 2) * k / 8, lv_indev_read(finger);
+			for (int t = 0; t < 800; t += 16) clock_ms += 16, lv_indev_read(finger); /* held there: the next page */
+			for (int k = 1; k <= 8; k++) clock_ms += 16, finger_at.x = W - 4 - (W / 2 - 4) * k / 8, lv_indev_read(finger);
+			clock_ms += 16, finger_down = false;
+			lv_indev_read(finger);
+			const char *br = strstr(saved.grid, ";|;"), *at = strstr(saved.grid, ":Lock / Unlock|Lock");
+			bad |= expect(lk && br && at && at > br, "the grid's drag between pages: Lock on the second page");
+			bad |= shot(d, out, "grid-dragged-page", &s, -1);
+			clock_ms += 800;
+			bad |= expect(tap_label(lv_layer_top(), "Undo") && tap_label(lv_layer_top(), "Done"), "the grid's drag between pages: undone, Done");
+			bad |= shot(d, out, "grid-handles-done", &s, -1);
+			clock_ms += 800;
+			swipe(W / 4, H / 2, W * 3 / 4, H / 2); /* (back to the first page) */
 		}
 		{ /* drag and drop: a long press on the speedometer (the edit mode), then dragged onto the battery: it takes its place */
 			lv_obj_t *gr = dash_ui_grid(); /* the grid's own layer (the dash stays under it) */
@@ -891,7 +982,7 @@ int main(int argc, char **argv)
 			clock_ms += 800;
 			swipe(sx, sy, bx, by);
 			bad |= shot(d, out, "grid-dragged", &s, -1);
-			bad |= expect(sp && bat && saves >= 1 && !strncmp(saved.grid, "power:2x2;battery:2x2;speed:2x2;", 32),
+			bad |= expect(sp && bat && saves >= 1 && !strncmp(saved.grid, "battery:2x2@0,0;power:2x2@2,0;speed:2x2@4,0;", 44), /* (the same size: swapped) */
 				      "the grid's drag and drop: the speedometer in the battery's place");
 			tap_label(lv_layer_top(), "Done");
 		}
@@ -956,14 +1047,14 @@ int main(int argc, char **argv)
 				bad |= expect(find_shown_label(lv_layer_top(), "Tyres and brakes") && find_shown_label(lv_layer_top(), "Figures…"),
 					      "the add list: its groups' headings and figures");
 				saves = 0;
-				bad |= expect(tap_label(lv_layer_top(), "Clock") && saves >= 1 && strstr(saved.grid, "clock:1x1"), "the add list: a clock added");
+				bad |= expect(tap_label(lv_layer_top(), "Clock") && saves >= 1 && strstr(saved.grid, "clock:1x1@"), "the add list: a clock added");
 				clock_ms += 800;
 				tap_label(lv_layer_top(), "Add widget");
 				bad |= shot(d, out, "grid-add-list-2", &s, -1);
 				bad |= expect(tap_label(lv_layer_top(), "Figures…"), "the add list: a group's figures");
 				bad |= shot(d, out, "grid-add-figures", &s, -1);
 				saves = 0;
-				bad |= expect(tap_label(lv_layer_top(), "Range") && saves >= 1 && strstr(saved.grid, "stat:2x1:range"),
+				bad |= expect(tap_label(lv_layer_top(), "Range") && saves >= 1 && strstr(saved.grid, ":range"),
 					      "the battery's figures: the range added");
 				remove(up); /* the stop gone through */
 				clock_ms += 800;

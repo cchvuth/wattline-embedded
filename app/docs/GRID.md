@@ -8,15 +8,17 @@ functions.
 
 - **Exactly 4 rows** on every screen. The columns follow the width: as many as fit at about square cells (the F133's
   1920x720: 10; the T113's 1920x480 between its slanted edges: about 14; the phone app later: about 8).
-- **Widgets are a list, each on its own page.** Each has a type, what it shows (a stat, an action, or its special's settings)
+- **Widgets keep their places.** Each has a type, what it shows (a stat, an action, or its special's settings)
   and a size in cells (1x1, 2x1, 1x2, 2x2, 3x2, 4x2, 4x4 ...). The list is packed into the grid in order, first fit, row
-  by row on its own page (`|` between pages in the text; a removal leaves its gap, nothing comes over from the next page);
-one that no longer fits goes on to the next page and stays there. The same list works on every screen width.
+  by row on its own page (`|` between pages in the text), then each at its own place (`@col,row` after its size): a
+removal or a smaller size leaves its room empty, nothing moves into it; a bigger size, a drop or a move keeps the edited
+widget where it is put and pushes those in its way to the next free place after their own (on to later pages); a drop
+exactly onto a widget of its size swaps the two. A layout without places takes the first free ones, kept from then on. The same list works on every screen width.
 - **Pages** swipe left and right, with dots (8 px, the page shown a pill; hidden while editing).
 - **Edit mode** (a long press that stays put, parked: not above 3 km/h; it ends by itself after a minute): the rows
   make room for the toolbar in a strip of its own (53 px tall at least), the columns as they are; drag a card onto
-  another to take its place (lifted, the card it would drop on outlined; onto an empty spot: the page's end; to a screen
-  edge: towards the next page); tap a widget for its menu (size, what it shows, earlier, later, remove in red; a panel
+  the cells it is let go over (lifted over every page; those there make room, one of its size swaps with it); held at the screen's left or right edge for 0.6 s, the page before or after turns under it (past the last: dropped,
+  a new page); each card's corner handles (bottom-right; top-left, its bottom-right corner held still) resize it, snapping to its own sizes as the finger goes; tap a widget for its menu (size, what it shows, earlier, later, remove in red; a panel
   sized to its rows); the toolbar adds one from the catalogue, undoes the edit mode's last change (Undo, dim when there is none), opens Car
   controls or Settings, or brings the default set back (made for the width, every cell of its two pages filled: the first for driving, the second the battery's and the power's details and the car's controls). The catalogue is one panel, its groups side by side (Battery,
   Energy, Drive, Route, Media, Climate, Driver assist, Body, Tyres and brakes, Car, Car controls): each group's special

@@ -38,6 +38,7 @@ typedef struct {
 	uint8_t page;       /* the page it is on (its own: a removal elsewhere moves nothing across pages) */
 	int16_t arg[3];     /* GW_STAT: the stat; GW_ACT: the car panel's action (cmdr_car_acts); GW_COMBO: three stats;
 	                     * GW_TRIP: the period */
+	int8_t col, row;    /* its place on its page ("@col,row" after its size; -1: none yet, the first free one) */
 } gwid_t;
 static gwid_t gw[GRID_MAX];
 static int gw_n;
@@ -61,6 +62,9 @@ static bool grid_edit, grid_shown;
 static uint32_t grid_swiped_at; /* a swipe's moment: the card it began on takes no tap from the same finger */
 static int drag_i = -1;          /* the edit mode: the card under the finger (-1 none); dragging once it has moved */
 static int drop_i = -1;          /* the card a drag would drop on (outlined) */
+static lv_obj_t *grid_lifted;    /* the card being dragged, lifted onto the grid's root (seen over every page it passes) */
+static bool drag_new_page;       /* the drag held past the last page: dropped, it starts a new one */
+static int resize_i = -1;        /* the edit mode: the card whose corner handle is held (-1 none) */
 static bool drag_on;
 static lv_point_t press_from;    /* where the finger went down on a card */
 static uint32_t edit_touch_at;   /* the edit mode's last touch: it ends by itself a minute after */
@@ -155,7 +159,10 @@ static void grid_parse(const char *text)
 		for (int i = 0; i < GW_TYPES; i++)
 			if (!strcmp(gw_type[i].key, f[0])) t = i;
 		if (t < 0) continue;
-		gwid_t g = {(uint8_t)t, 0, (uint8_t)pg, {-1, -1, -1}};
+		gwid_t g = {(uint8_t)t, 0, (uint8_t)pg, {-1, -1, -1}, -1, -1};
+		const char *at = strchr(f[1], '@'); /* its place, if written */
+		int pc, pr;
+		if (at && sscanf(at + 1, "%d,%d", &pc, &pr) == 2 && pc >= 0 && pc < 32 && pr >= 0 && pr < 4) g.col = (int8_t)pc, g.row = (int8_t)pr;
 		int sw = 0, sh = 0;
 		if (sscanf(f[1], "%dx%d", &sw, &sh) == 2)
 			for (int i = 0; i < gw_type[t].n; i++)
@@ -185,6 +192,7 @@ static void grid_text(char *out, size_t n)
 		for (int pg = i ? gw[i - 1].page : 0; pg < g->page && k < n; pg++) k += snprintf(out + k, n - k, "%s|", i || pg ? ";" : "");
 		if (k >= n) break; /* (too long: the check after the loop) */
 		k += snprintf(out + k, n - k, "%s%s:%dx%d", i || g->page ? ";" : "", gw_type[g->type].key, z.w, z.h);
+		if (g->col >= 0 && k < n) k += snprintf(out + k, n - k, "@%d,%d", g->col, g->row);
 		for (int a = 0; a < 3 && g->arg[a] >= 0 && k < n; a++) {
 			const char *s = stat_arg(g->type) ? bt_stats[g->arg[a]].key : NULL;
 			char key[80];
@@ -250,41 +258,56 @@ static void grid_geom(void)
 }
 /* Packs the list: each widget in the first free place of the current page, row by row; one that fits no more starts
  * the next page. A widget wider than the grid is cut to it. */
+static int gw_fix = -1; /* the widget an edit has just placed or resized: it keeps its place, the others make room */
+static bool cells_free(uint8_t u[4][32], int c, int r, int w, int h)
+{
+	for (int y = r; y < r + h; y++)
+		for (int x = c; x < c + w; x++)
+			if (u[y][x]) return false;
+	return true;
+}
 static void grid_pack(void)
 {
 	static uint8_t used[GRID_PAGES][4][32];
 	memset(used, 0, sizeof used);
-	/* each widget on its own page (gw[].page; the empty ones closed up), in the first free place there, row by row;
-	 * one that no longer fits goes on to the next page (and is on that one from then on), a widget wider than the grid
-	 * cut to it. The ones of a page in their order: none placed before one that went ahead of it. */
+	/* Each widget at its own place (gw[].page, col, row; the empty pages closed up): nothing moves into a place another
+	 * left (a removal, a smaller size). The one an edit placed first (gw_fix); then each whose place is still free; the
+	 * rest (no place yet, or pushed by it) at the first free place from their own on, row by row, then on later pages.
+	 * A widget wider than the grid cut to it. */
 	int comp[GRID_PAGES] = {0}, n = 0;
-	bool has[GRID_PAGES] = {false};
+	bool has[GRID_PAGES] = {false}, done[GRID_MAX] = {false};
 	for (int i = 0; i < gw_n; i++) has[gw[i].page < GRID_PAGES ? gw[i].page : GRID_PAGES - 1] = true;
 	for (int p = 0; p < GRID_PAGES; p++) comp[p] = n, n += has[p];
 	grid_pages = 1;
-	int last = 0;
-	for (int i = 0; i < gw_n; i++) {
-		gsz_t z = gw_type[gw[i].type].sz[gw[i].size];
-		int w = z.w < GG.cols ? z.w : GG.cols, h = z.h, at = -1, page = comp[gw[i].page < GRID_PAGES ? gw[i].page : GRID_PAGES - 1];
-		if (i && gw[i].page == gw[i - 1].page && last > page) page = last; /* (after the one before it, of the same page) */
-		for (; page < GRID_PAGES && at < 0; page++)
-			for (int r = 0; r + h <= 4 && at < 0; r++)
-				for (int c = 0; c + w <= GG.cols && at < 0; c++) {
-					bool free_ = true;
-					for (int y = r; y < r + h && free_; y++)
-						for (int x = c; x < c + w && free_; x++) free_ = !used[page][y][x];
-					if (free_) at = r * 32 + c;
-				}
-		if (at < 0) { gv[i].page = -1; continue; }
-		page--; /* (the loop's step past the page it fitted on) */
-		gv[i].page = page, gv[i].row = at / 32, gv[i].col = at % 32, gv[i].w = w, gv[i].h = h;
-		last = page;
-		if (page + 1 > grid_pages) grid_pages = page + 1;
-		for (int y = gv[i].row; y < gv[i].row + h; y++)
-			for (int x = gv[i].col; x < gv[i].col + w; x++) used[page][y][x] = 1;
-	}
-	for (int i = 0; i < gw_n; i++) /* where each is now: its page from here on (written at the next change) */
-		if (gv[i].page >= 0) gw[i].page = (uint8_t)gv[i].page;
+	for (int pass = 0; pass < 3; pass++)
+		for (int i = 0; i < gw_n; i++) {
+			if (done[i] || (pass == 0 && i != gw_fix) || (pass == 1 && i == gw_fix)) continue;
+			gsz_t z = gw_type[gw[i].type].sz[gw[i].size];
+			int w = z.w < GG.cols ? z.w : GG.cols, h = z.h, pg = comp[gw[i].page < GRID_PAGES ? gw[i].page : GRID_PAGES - 1];
+			int c = gw[i].col, r = gw[i].row, at = -1;
+			if (pass < 2) { /* at its own place */
+				if (c < 0 || r < 0) continue;
+				if (pass == 0) c = c + w > GG.cols ? GG.cols - w : c, r = r + h > 4 ? 4 - h : r; /* (the edited one: kept inside) */
+				if (c + w > GG.cols || r + h > 4 || !cells_free(used[pg], c, r, w, h)) continue;
+				at = r * 32 + c;
+			} else { /* the first free place from its own on, then the later pages */
+				int from = c >= 0 && r >= 0 ? r * GG.cols + (c < GG.cols ? c : GG.cols - 1) : 0;
+				for (; pg < GRID_PAGES && at < 0; pg++, from = 0)
+					for (int k = from; k < 4 * GG.cols && at < 0; k++) {
+						int y = k / GG.cols, x = k % GG.cols;
+						if (x + w <= GG.cols && y + h <= 4 && cells_free(used[pg], x, y, w, h)) at = y * 32 + x;
+					}
+				if (at < 0) { gv[i].page = -1; done[i] = true; continue; }
+				pg--; /* (the loop's step past the page it fitted on) */
+			}
+			done[i] = true;
+			gv[i].page = pg, gv[i].row = at / 32, gv[i].col = at % 32, gv[i].w = w, gv[i].h = h;
+			if (pg + 1 > grid_pages) grid_pages = pg + 1;
+			for (int y = gv[i].row; y < gv[i].row + h; y++)
+				for (int x = gv[i].col; x < gv[i].col + w; x++) used[pg][y][x] = 1;
+		}
+	for (int i = 0; i < gw_n; i++) /* where each is now: its place from here on (written at the next change) */
+		if (gv[i].page >= 0) gw[i].page = (uint8_t)gv[i].page, gw[i].col = (int8_t)gv[i].col, gw[i].row = (int8_t)gv[i].row;
 }
 
 /* ---- figures in words ---- */
@@ -404,6 +427,7 @@ static void gw_opt_tap(lv_event_t *e);
 static void gw_x_tap(lv_event_t *e);
 static void gw_stop_tap(lv_event_t *e);
 static void gw_drag(lv_event_t *e);
+static void gw_resize(lv_event_t *e);
 static bool flow(int stat) { return bt_stats[stat].unit == BU_KW || bt_stats[stat].unit == BU_A; }
 static lv_obj_t *garc(lv_obj_t *card, float side, float lo, float hi, uint32_t c, bool from0)
 {
@@ -1023,6 +1047,24 @@ static void gw_build(int i)
 		break;
 	default: break;
 	}
+	if (grid_edit && gw_type[g->type].n > 1 && !(gpj && i == gpj_i)) /* the edit mode: two corner handles to resize it */
+		for (int k = 0; k < 2; k++) { /* 0 bottom-right, 1 top-left: the card's own corner drawn thick in the accent */
+			float hs = fmaxf(GG.ch * 0.3f, 36), rad = GG.ch * 0.12f;
+			int32_t bw = ri(px(1.5f)); /* (the edit mode's border: children sit inside it; the handle over it, flush) */
+			lv_obj_t *h = box(c);
+			lv_obj_set_size(h, ri(hs) + bw, ri(hs) + bw);
+			align(h, k ? LV_ALIGN_TOP_LEFT : LV_ALIGN_BOTTOM_RIGHT, k ? -bw : bw, k ? -bw : bw);
+			lv_obj_set_clickable(h, true);
+			lv_obj_set_press_lock(h, true);
+			lv_obj_set_style_radius(h, ri(rad), 0);
+			lv_obj_set_style_border_side(h, k ? LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_TOP : LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
+			border(h, ACCENT, fmaxf(GG.ch * 0.035f, 3));
+			void *ud = (void *)(intptr_t)(i << 1 | k);
+			lv_obj_add_event_cb(h, gw_resize, LV_EVENT_PRESSED, ud);
+			lv_obj_add_event_cb(h, gw_resize, LV_EVENT_PRESSING, ud);
+			lv_obj_add_event_cb(h, gw_resize, LV_EVENT_RELEASED, ud);
+			lv_obj_add_event_cb(h, gw_resize, LV_EVENT_PRESS_LOST, ud);
+		}
 }
 
 /* ---- the trip: distance and energy over time, from speed and the pack's power (Bluetooth), per period: today (from
@@ -1568,7 +1610,8 @@ static char grid_laid[sizeof ST.grid + 1] = "\001"; /* the layout last built: th
 static void grid_key(char *k, size_t n) { snprintf(k, n, "%d|%d|%d|%d|%d|%s", GG.cols, S.kph, ST.grid_bg, gpj, grid_edit, ST.grid); }
 static void grid_rebuild(void)
 {
-	if (drag_i >= 0) return; /* a finger on a card (a long press going on into a drag): built again once it lifts */
+	if (drag_i >= 0 || resize_i >= 0) return; /* a finger on a card or its handle: built again once it lifts */
+	if (grid_lifted) lv_obj_delete(grid_lifted), grid_lifted = NULL; /* (the dragged card: off the pages, its own) */
 	grid_geom();
 	char key[sizeof grid_built];
 	grid_key(key, sizeof key);
@@ -1614,8 +1657,10 @@ static char grid_undo[sizeof ST.grid]; /* the layout before the edit mode's last
 static bool grid_can_undo;
 static void grid_commit(void)
 {
-	for (int i = 1; i < gw_n; i++) /* the list by page, each page's own order kept (written with "|" between pages) */
-		for (int j = i; j > 0 && gw[j - 1].page > gw[j].page; j--) {
+	/* the list by page, then place, row by row (written with "|" between pages) */
+#define GW_KEY(g) ((g).page * 1024 + ((g).row < 0 ? 4 : (g).row) * 64 + ((g).col < 0 ? 63 : (g).col))
+	for (int i = 1; i < gw_n; i++)
+		for (int j = i; j > 0 && GW_KEY(gw[j - 1]) > GW_KEY(gw[j]); j--) {
 			gwid_t t = gw[j];
 			gw[j] = gw[j - 1], gw[j - 1] = t;
 		}
@@ -1626,6 +1671,7 @@ static void grid_commit(void)
 	memcpy(ST.grid, now, sizeof ST.grid);
 	save(DASH_SETTINGS_SAVE);
 	grid_built[0] = 0;
+	gw_fix = -1;
 }
 static void grid_swipe(lv_event_t *e)
 {
@@ -1736,13 +1782,57 @@ static void gw_opt_tap(lv_event_t *e)
 /* The edit mode's drag and drop: a card follows the finger once it has moved a little; dropped on another, it takes
  * that one's place in the list (the others move along); on an empty spot, it goes after the page's last; at the
  * screen's left or right edge, towards the page before or after. A drag is no tap. */
-static void grid_move(int from, int to)
+/* The edit mode's corner handle: dragged, the card takes the size of its own nearest the finger (shown as it goes);
+ * lifted, it keeps it (refused when the grid has no room: as it was). */
+static void gw_resize(lv_event_t *e)
 {
-	if (from == to || from < 0 || to < 0 || from >= gw_n || to >= gw_n) return;
-	gwid_t w = gw[from];
-	if (to > from) memmove(&gw[from], &gw[from + 1], (size_t)(to - from) * sizeof gw[0]);
-	else memmove(&gw[to + 1], &gw[to], (size_t)(from - to) * sizeof gw[0]);
-	gw[to] = w;
+	int ud = (int)(intptr_t)lv_event_get_user_data(e), i = ud >> 1, tl = ud & 1; /* (tl: the top-left handle) */
+	lv_event_code_t code = lv_event_get_code(e);
+	if (i < 0 || i >= gw_n || !gv[i].card) return;
+	static int pick;
+	static lv_area_t at; /* the card as the handle was taken: the corner held still is the other one */
+	const gwid_t *g = &gw[i];
+	if (code == LV_EVENT_PRESSED) {
+		resize_i = i, pick = g->size, edit_touch_at = lv_tick_get();
+		lv_obj_get_coords(gv[i].card, &at);
+		return;
+	}
+	if (resize_i != i) return;
+	if (code == LV_EVENT_PRESSING) {
+		lv_point_t p;
+		lv_indev_get_point(lv_indev_active(), &p);
+		/* the cells from the corner held still to the finger */
+		float dw = ((tl ? at.x2 - p.x : p.x - at.x1) + GG.gap) / (GG.cw + GG.gap);
+		float dh = ((tl ? at.y2 - p.y : p.y - at.y1) + GG.gap) / (GG.ch + GG.gap);
+		float best = 1e9f;
+		for (int k = 0; k < gw_type[g->type].n; k++) { /* its size nearest the finger (the smaller on a tie) */
+			gsz_t z = gw_type[g->type].sz[k];
+			float d = fabsf(z.w - dw) + fabsf(z.h - dh) + (z.w * z.h) * 0.001f;
+			if (z.w <= GG.cols && d < best) best = d, pick = k;
+		}
+		gsz_t z = gw_type[g->type].sz[pick];
+		int32_t w = ri(z.w * GG.cw + (z.w - 1) * GG.gap), h = ri(z.h * GG.ch + (z.h - 1) * GG.gap);
+		lv_obj_move_foreground(gv[i].card);
+		lv_obj_set_size(gv[i].card, w, h);
+		if (tl) lv_obj_set_pos(gv[i].card, at.x2 + 1 - w, at.y2 + 1 - h); /* (its bottom-right corner where it was) */
+		border(gv[i].card, ACCENT, px(2));
+		edit_touch_at = lv_tick_get();
+		return;
+	}
+	resize_i = -1;
+	grid_swiped_at = lv_tick_get() | 1; /* (the release is no tap) */
+	if (code != LV_EVENT_RELEASED || pick == g->size) { grid_built[0] = 0; return; } /* (as it was, built again) */
+	gwid_t was[GRID_MAX];
+	memcpy(was, gw, sizeof was);
+	gsz_t o = {gv[i].w, gv[i].h}, z = gw_type[g->type].sz[pick];
+	gw[i].size = (uint8_t)pick;
+	if (tl) { /* from the top-left: its bottom-right corner stays, its place moves */
+		int c = gv[i].col + o.w - (z.w < GG.cols ? z.w : GG.cols), r = gv[i].row + o.h - z.h;
+		gw[i].col = (int8_t)(c < 0 ? 0 : c), gw[i].row = (int8_t)(r < 0 ? 0 : r);
+	}
+	gw_fix = i; /* (it keeps its place; the others make room, or keep theirs when it shrinks) */
+	if (!grid_room()) { memcpy(gw, was, sizeof was); gw_fix = -1; grid_pack(); grid_built[0] = 0; grid_full(); return; }
+	grid_commit();
 }
 static void gw_drag(lv_event_t *e)
 {
@@ -1764,14 +1854,27 @@ static void gw_drag(lv_event_t *e)
 	if (code == LV_EVENT_PRESSING) {
 		if (!grid_edit) return;
 		if (!drag_on && abs(p.x - from.x) + abs(p.y - from.y) < GG.ch * 0.15f) return;
-		if (!drag_on) { /* lifted: lighter, a shadow, a little see-through */
-			drag_on = true, lv_obj_move_foreground(gv[i].card), fill(gv[i].card, 0x33FFFFFF);
+		static uint32_t edge_at;
+		static int edge_dir;
+		if (!drag_on) { /* lifted: lighter, a shadow, a little see-through; onto the root, over every page */
+			drag_on = true, edge_dir = 0, drag_new_page = false;
+			lv_obj_set_parent(gv[i].card, grid_root), grid_lifted = gv[i].card;
+			lv_obj_move_foreground(gv[i].card), fill(gv[i].card, 0x33FFFFFF);
 			lv_obj_set_style_shadow_width(gv[i].card, ri(GG.ch * 0.2f), 0);
 			lv_obj_set_style_shadow_color(gv[i].card, rgb(BLACK), 0);
 			lv_obj_set_style_shadow_opa(gv[i].card, LV_OPA_70, 0);
 			lv_obj_set_style_opa(gv[i].card, LV_OPA_90, 0);
 		}
 		lv_obj_set_pos(gv[i].card, p.x - grab.x, p.y - grab.y);
+		/* held at the screen's left or right edge (0.6 s): the page before or after; past the last, a new one */
+		int dir = p.x < G.W * 0.06f ? -1 : p.x > G.W * 0.94f ? 1 : 0;
+		if (dir != edge_dir) edge_dir = dir, edge_at = lv_tick_get(), drag_new_page = false;
+		else if (dir && lv_tick_elaps(edge_at) > 600) {
+			edge_at = lv_tick_get();
+			if (dir < 0 && grid_at > 0) grid_show_page(grid_at - 1), drag_new_page = false;
+			else if (dir > 0 && grid_at + 1 < grid_pages) grid_show_page(grid_at + 1);
+			else if (dir > 0 && grid_pages < GRID_PAGES) drag_new_page = true; /* (dropped now: a page of its own) */
+		}
 		drop_i = -1; /* the card it would drop on: outlined */
 		for (int j = 0; j < gw_n; j++) {
 			if (j == i || gv[j].page != grid_at || !gv[j].card) continue;
@@ -1789,25 +1892,23 @@ static void gw_drag(lv_event_t *e)
 		return;
 	}
 	grid_swiped_at = lv_tick_get() | 1; /* (the release is no tap) */
-	int to = -1, first = -1, last = -1;
-	for (int j = 0; j < gw_n; j++) {
-		if (gv[j].page != grid_at) continue;
-		if (first < 0) first = j;
-		last = j;
-		if (j == i || !gv[j].card) continue;
-		lv_area_t a;
-		lv_obj_get_coords(gv[j].card, &a);
-		if (p.x >= a.x1 && p.x <= a.x2 && p.y >= a.y1 && p.y <= a.y2) to = j;
-	}
-	int pg = to >= 0 ? gw[to].page : grid_at; /* the page it goes on: the card's it was dropped on, or the one shown */
-	if (to < 0 && p.x < G.W * 0.05f) to = first > 0 ? first - 1 : 0, pg = grid_at > 0 ? grid_at - 1 : 0; /* the page before */
-	else if (to < 0 && p.x > G.W * 0.95f) to = last + 1 < gw_n ? last + 1 : gw_n - 1, pg = grid_at + 1 < GRID_PAGES ? grid_at + 1 : grid_at; /* after */
-	else if (to < 0) to = last;                                           /* after the page's last */
+	/* where it goes: the cells under the card as it was let go (its corner to the nearest cell, kept inside the grid),
+	 * on the page shown (turned to by holding at an edge), or a new one past the last; whatever is there makes room */
+	gsz_t z = gw_type[gw[i].type].sz[gw[i].size];
+	int w = z.w < GG.cols ? z.w : GG.cols, h = z.h;
+	int c = (int)lroundf((p.x - grab.x - GG.x0) / (GG.cw + GG.gap)), r = (int)lroundf((p.y - grab.y - GG.y0) / (GG.ch + GG.gap));
+	c = c < 0 ? 0 : c + w > GG.cols ? GG.cols - w : c, r = r < 0 ? 0 : r + h > 4 ? 4 - h : r;
 	gwid_t was[GRID_MAX];
 	memcpy(was, gw, sizeof was);
-	grid_move(i, to);
-	gw[to].page = (uint8_t)pg;
-	if (!grid_room()) { memcpy(gw, was, sizeof was); grid_pack(); grid_built[0] = 0; grid_full(); return; }
+	int npg = drag_new_page ? grid_pages : grid_at;
+	for (int j = 0; j < gw_n; j++) /* onto a widget of its size, at its place: the two swap places */
+		if (j != i && gv[j].page == npg && gv[j].col == c && gv[j].row == r && gv[j].w == w && gv[j].h == h) {
+			gw[j].page = gw[i].page, gw[j].col = gw[i].col, gw[j].row = gw[i].row;
+			break;
+		}
+	gw[i].page = (uint8_t)npg, gw[i].col = (int8_t)c, gw[i].row = (int8_t)r;
+	gw_fix = i;
+	if (!grid_room()) { memcpy(gw, was, sizeof was); gw_fix = -1; grid_pack(); grid_built[0] = 0; grid_full(); return; }
 	grid_commit();
 }
 /* the projection widget's second button (its own tap target: AA's is the card's) */
@@ -1862,14 +1963,20 @@ static void grid_menu_pick(int k)
 	gwid_t was[GRID_MAX];
 	int was_n = gw_n;
 	memcpy(was, gw, sizeof was);
-	if (what >= 100) gw[i].size = (uint8_t)(what - 100);
+	if (what >= 100) gw[i].size = (uint8_t)(what - 100), gw_fix = i;
 	else if (what == 1) { grid_pick_slot = 0; pick_group(gw[i].type); return; }
 	else if (what >= 10 && what < 13) { grid_pick_slot = what - 10; pick_group(GW_COMBO); return; }
 	else if (what == 2) { memset(&trip[gw[i].arg[0]], 0, sizeof trip[0]); trip_store(); return; }
-	else if (what == 3) { gwid_t t = gw[i]; gw[i] = gw[i - 1], gw[i - 1] = t, gw[i - 1].page = gw[i].page; } /* (its page) */
-	else if (what == 4) { gwid_t t = gw[i]; gw[i] = gw[i + 1], gw[i + 1] = t, gw[i + 1].page = gw[i].page; }
+	else if (what == 3 || what == 4) { /* its place and the one before (after) it swapped; it keeps the new one */
+		int j = what == 3 ? i - 1 : i + 1;
+		uint8_t pg = gw[i].page;
+		int8_t c = gw[i].col, r = gw[i].row;
+		gw[i].page = gw[j].page, gw[i].col = gw[j].col, gw[i].row = gw[j].row;
+		gw[j].page = pg, gw[j].col = c, gw[j].row = r;
+		gw_fix = i;
+	}
 	else if (what == 5) { memmove(&gw[i], &gw[i + 1], (gw_n - i - 1) * sizeof gw[0]); gw_n--; }
-	if (!grid_room()) { memcpy(gw, was, sizeof was), gw_n = was_n; grid_pack(); grid_full(); return; } /* (past the last page) */
+	if (!grid_room()) { memcpy(gw, was, sizeof was), gw_n = was_n; gw_fix = -1; grid_pack(); grid_full(); return; } /* (past the last page) */
 	grid_commit();
 }
 /* the layout's text still fits the settings' line (else an added widget would have cleared the whole layout) */
@@ -1975,7 +2082,7 @@ static void pick_one(int k)
 		else g->arg[0] = (int16_t)v;
 		if (!grid_room()) { *g = was, grid_pick_slot = -1; grid_pack(); grid_full(); return; }
 	} else if (gw_n < GRID_MAX) {
-		gwid_t g = {(uint8_t)grid_pick_t, 0, (uint8_t)grid_at, {(int16_t)v, -1, -1}}; /* (on the page shown) */
+		gwid_t g = {(uint8_t)grid_pick_t, 0, (uint8_t)grid_at, {(int16_t)v, -1, -1}, -1, -1}; /* (the page shown, its first free place) */
 		for (int z = 0; grid_pick_t == GW_STAT && z < gw_type[GW_STAT].n; z++) /* a figure: 2x1 at first */
 			if (gw_type[GW_STAT].sz[z].w == 2 && gw_type[GW_STAT].sz[z].h == 1) g.size = (uint8_t)z;
 		gw[gw_n++] = g;
@@ -2022,7 +2129,7 @@ static void pick_type(int k)
 	grid_pick_slot = -1, grid_sel = -1;
 	if (t == GW_STAT || t == GW_ACT) { pick_group(t); return; }
 	if (gw_n >= GRID_MAX) { grid_full(); return; }
-	gwid_t g = {(uint8_t)t, 0, (uint8_t)grid_at, {-1, -1, -1}}; /* (on the page shown) */
+	gwid_t g = {(uint8_t)t, 0, (uint8_t)grid_at, {-1, -1, -1}, -1, -1}; /* (the page shown, its first free place) */
 	if (t == GW_COMBO) g.arg[0] = BS_OUTSIDE, g.arg[1] = BS_CABIN, g.arg[2] = BS_LV_V;
 	if (t == GW_TRIP) g.arg[0] = TRIP_TODAY;
 	gw[gw_n++] = g;
