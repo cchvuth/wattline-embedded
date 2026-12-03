@@ -10,7 +10,7 @@ const link_cfg_t kLinkDefaults = {
   .tick_ms = 1000, .quiet_ms = 3000, .lost_ms = 8000, .frozen_ms = 8000,
   .backoff_ms = {1000, 3000, 6000, 10000}, .ack_resub_ms = 2000, .warmup_ms = 2000, .slot_ms = 500,
   .stray_ms = 300, .strays = 3, .flood_frames = 100, .flood_ms = 5000, .hot_ms = 3000, .back_ms = 3000,
-  .steer_readd_ms = 1000,
+  .steer_readd_ms = 1000, .dial_pause_ms = 12000, .dial_pause_fails = 3,
 };
 
 static bool has(const uint8_t *set, unsigned id) { return id < 2048 && set[id >> 3] >> (id & 7) & 1; }
@@ -97,6 +97,7 @@ void link_init(link_t *l, car_t *car, link_port_t port, int64_t now) {
   l->connected_at = l->last_recv = l->can_at = l->stream_at = l->ack_sub_at = l->hot_until = NEVER;
   l->back_until = l->skip_at = l->flooded = l->speed_at = NEVER;
   l->beat_at = l->last_hz = now;
+  l->pause_from = NEVER;
   set_state(l, LINK_IDLE, "disconnected", NEVER, now);
 }
 
@@ -109,6 +110,7 @@ static void forget(link_t *l, int64_t now) {
 
 static void teardown(link_t *l, int64_t now) {
   l->keepalive = false;
+  l->paused = l->car->wifi_paused = false;   // a new attempt subscribes anyway
   if (l->port.close) l->port.close(l->port.ctx);
   forget(l, now);
 }
@@ -175,7 +177,7 @@ void link_set_sparse(link_t *l, bool on) {
 
 // The wheel turns while the stream runs: not in a stall, nor in a new stream's first seconds.
 static bool wheel_on(const link_t *l, int64_t now) {
-  return l->streaming && now - l->can_at < l->cfg.quiet_ms && now - l->stream_at >= l->cfg.warmup_ms;
+  return !l->paused && l->streaming && now - l->can_at < l->cfg.quiet_ms && now - l->stream_at >= l->cfg.warmup_ms;
 }
 
 // Panda._sparseTick: the next slot, each group on or off as the wheel says, whatever it was.
@@ -240,6 +242,7 @@ void link_set_skip(link_t *l, const uint16_t *v, size_t n, int64_t now) {
   if (!memcmp(nb, l->skip, sizeof nb)) return;
   for (int i = 0; i < 256; i++) { back[i] = l->skip[i] & ~nb[i]; drop[i] = nb[i] & ~l->skip[i]; }
   memcpy(l->skip, nb, sizeof nb);
+  if (l->paused) return;   // the resume's subscribe sends the list as it is then
   if (has(drop, 0x185)) {   // a brake reading would hold while its frame is off: none rather
     for (int i = 0; i < 4; i++) l->car->p.brake_nm[i] = NUL;
     l->car->brake_pct = NUL;
@@ -261,6 +264,7 @@ void link_set_skip(link_t *l, const uint16_t *v, size_t n, int64_t now) {
 }
 
 static void flood_check(link_t *l, int64_t now) {
+  if (l->paused) return;
   if (l->foreign < l->cfg.flood_frames || now - l->flooded < l->cfg.flood_ms) return;
   l->flooded = now;
   l->resubscribes++;
@@ -313,7 +317,7 @@ static void on_record(void *x, uint16_t id, uint8_t bus, const uint8_t *d, uint8
   link_t *l = p->l;
   if (len == 0) {   // the Commander's ACK: it wants the list. Not while frames flow, and not too often
     l->acks++;
-    if ((!l->streaming || p->now - l->can_at >= l->cfg.ack_resub_ms) && p->now - l->ack_sub_at >= l->cfg.ack_resub_ms) {
+    if (!l->paused && (!l->streaming || p->now - l->can_at >= l->cfg.ack_resub_ms) && p->now - l->ack_sub_at >= l->cfg.ack_resub_ms) {
       l->ack_sub_at = p->now;
       subscribe(l);
     }
@@ -353,6 +357,7 @@ static void tick(link_t *l, int64_t now) {
   bool frozen = now - l->beat_at >= l->cfg.frozen_ms;
   l->beat_at = now;
   if (frozen) { attempt_connect(l, now); return; }
+  if (l->paused) { hello(l); return; }   // a Bluetooth dial: the session kept, no quiet or lost meanwhile
   int64_t base = l->streaming ? l->can_at : l->connected_at, since = now - base;
   if (since >= l->cfg.lost_ms) {
     schedule_retry(l, l->last_recv == NEVER ? "Commander not answering" : "link lost", now);
@@ -383,4 +388,36 @@ void link_poll(link_t *l, int64_t now) {
     l->retry_at = NEVER;
     attempt_connect(l, now);
   }
+}
+
+static void pause_stream(link_t *l, bool on, int64_t now) {
+  l->paused = l->car->wifi_paused = on;
+  uint8_t b[1];
+  if (on) { out(l, b, panda_clear(b)); return; }
+  l->streaming = false;                    // a new stream: its warm-up; quiet and lost count from now
+  l->connected_at = l->ack_sub_at = now;
+  l->speed_at = NEVER;                     // the pause is no gap in the stream
+  subscribe(l);
+}
+
+int link_dial(link_t *l, bool dialing, bool linked, int64_t now) {
+  if (linked) l->pause_fails = 0;
+  if (!dialing) {
+    if (!l->dialing) return 0;
+    l->dialing = false;
+    if (l->pause_from != NEVER && !linked) l->pause_fails++;   // paused for it, and it failed all the same
+    l->pause_from = NEVER;
+    if (!l->paused) return 0;
+    pause_stream(l, false, now);
+    return -1;
+  }
+  if (!l->dialing) {   // a dial starts
+    l->dialing = true;
+    if (l->state != LINK_LIVE || l->pause_fails >= l->cfg.dial_pause_fails) return 0;
+    l->pause_from = now;
+    pause_stream(l, true, now);
+    return 1;
+  }
+  if (l->paused && now - l->pause_from >= l->cfg.dial_pause_ms) { pause_stream(l, false, now); return -1; }
+  return 0;
 }

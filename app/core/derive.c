@@ -617,6 +617,7 @@ double car_display_brightness(const car_t *c, int64_t now) {
   // pushed on a change: any age while the session is up, also once WiFi went live, until its own 0x273 replaces it
   // (else the lamps' day level would flash in between)
   if (c->p.bright_bt) return c->p.bt_up ? v : NUL;
+  if (c->wifi_paused) return v;   // the stream paused for a Bluetooth dial: held, not the lamps' level for a moment
   return now >= c->p.bright_at && now - c->p.bright_at <= c->cfg.bright_stale_ms ? v : NUL;
 }
 

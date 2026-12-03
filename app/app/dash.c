@@ -383,6 +383,15 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
     }
     cmdr_hook_sync(&d->car, &d->link, &bt, now);
     bool bt_ready = bt.link == BT_BUTTONS || bt.link == BT_LEAN || bt.link == BT_FULL;
+    {   // a Bluetooth dial pauses the WiFi stream (link_dial: the radios free for the link's setup, 12 s at most)
+      int pz = link_dial(&d->link, bt.link == BT_SCANNING || bt.link == BT_LINKING, bt_ready || bt.link == BT_APPROVING, now);
+      if (pz > 0) log_msg("wifi: stream paused for the Bluetooth dial");
+      else if (pz < 0) log_msg("wifi: stream back (%s)", d->link.dialing ? "the dial goes on" : "the dial ended");
+      else if (d->link.dialing && d->link.pause_from == NEVER && d->link.pause_fails >= d->link.cfg.dial_pause_fails) {
+        static int64_t said = INT64_MIN / 2;   // once a dial at most: pausing did not help, the stream stays
+        if (now - said > 60000) log_msg("wifi: stream kept: %d paused dials failed", d->link.pause_fails), said = now;
+      }
+    }
     if (bt_ready && !was_ready) link_kick(&d->link, now);   // it still scans: no WiFi with ScanMyTesla off (main.dart)
     was_ready = bt_ready;
 #endif

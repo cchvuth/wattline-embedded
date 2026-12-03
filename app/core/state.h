@@ -25,6 +25,7 @@ typedef struct {
   struct { int gear_fresh_ms, grip_hold_ms, steer_hold_ms, yaw_steer_ms, bt_motor_bad_ms, bright_stale_ms; } cfg;
   const car_type_t *car;
   bool wifi_live;               // written by the link (sched.c): frames are arriving over WiFi
+  bool wifi_paused;             // the link paused the stream for a Bluetooth dial (sched.c link_dial): values hold
 
   double speed;                 // display units; 0 when none
   double front_kw, rear_kw, pack_kw, lv_kw, other_kw;   // other_kw: Panda.otherKw

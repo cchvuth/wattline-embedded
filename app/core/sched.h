@@ -21,6 +21,8 @@ typedef struct {                // kept in dash.conf, not hard-coded in the logi
   int hot_ms;                   // a button press keeps its chip's groups on (3000)
   int back_ms;                  // an unskipped streamed id's add is said again this long (3000)
   int steer_readd_ms;           // the steering group's add said again once its frames stop this long (1000)
+  int dial_pause_ms;            // a Bluetooth dial pauses the stream at most this long (12000)
+  int dial_pause_fails;         // paused dials that still failed before pausing stops until Bluetooth links (3)
 } link_cfg_t;
 extern const link_cfg_t kLinkDefaults;
 
@@ -43,6 +45,9 @@ typedef struct {
   const char *why;              // the state in words
   int64_t until;                // what the state counts down to, or NEVER
   bool on, keepalive, streaming, sparse_wanted, sparse_all, was_parked, crawl;
+  bool paused, dialing;         // the stream paused for a Bluetooth dial; a dial under way (link_dial)
+  int pause_fails;              // paused dials in a row that failed
+  int64_t pause_from;           // this dial's pause began, or NEVER
   int attempt, slot, skip_stray;
   int64_t next_tick, slot2_at, retry_at;
   int64_t connected_at, last_recv, can_at, stream_at, ack_sub_at, beat_at, hot_until, back_until, skip_at;
@@ -73,3 +78,9 @@ void link_set_sparse(link_t *l, bool on);
 void link_pressed(link_t *l, int64_t now);
 bool link_group_on(const link_t *l, int group);
 bool link_trying(const link_t *l);               // Bluetooth starts no link while true
+// Each loop turn: is Bluetooth dialling the Commander (scanning or linking), has it linked (ready or approving).
+// A dial that starts with the stream live pauses it (clear; only the keep-alive hello goes out; values hold): the
+// screen's radio and the Commander's each share the 2.4 GHz air with the stream, and LE connects beside it took
+// 15-20 s or failed. Back at the dial's end, or after dial_pause_ms; after dial_pause_fails paused dials that still
+// failed, none paused until Bluetooth links (the stream comes first). Returns 1 paused, -1 resumed, 0 no change.
+int link_dial(link_t *l, bool dialing, bool linked, int64_t now);

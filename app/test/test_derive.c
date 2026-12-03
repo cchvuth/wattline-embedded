@@ -771,6 +771,59 @@ static int filter_polled(void) {
   return n;
 }
 
+static bool filter_empty(void) { for (int i = 0; i < 256; i++) if (K.filter[i]) return false; return true; }
+static void test_dial_pause(void) {   // a Bluetooth dial pauses the WiFi stream: the session and the values held
+  fresh();
+  link_connect(&L, now);
+  run(3200);
+  CHECK(L.state == LINK_LIVE && !filter_empty());
+  int opens = K.opens, sent;
+  CHECK(link_dial(&L, true, false, now) == 1 && L.paused && C.wifi_paused);
+  CHECK(filter_empty());                      // the Commander sends nothing more
+  sent = K.sent;
+  run(11000);                                 // no frames for 11 s: no quiet, no lost, no retry; hellos only
+  CHECK(L.state == LINK_LIVE && C.wifi_live && K.opens == opens && filter_empty());
+  CHECK(K.sent - sent >= 10 && K.sent - sent <= 12);
+  CHECK(link_dial(&L, true, false, now) == 0);   // still dialling, under 12 s
+  run(1000);
+  CHECK(link_dial(&L, true, false, now) == -1 && !L.paused && !C.wifi_paused);   // 12 s: the stream back, the dial on
+  run(3200);
+  CHECK(L.state == LINK_LIVE && filter_has_always() && L.streaming);
+  CHECK(link_dial(&L, true, false, now) == 0 && !L.paused);   // the same dial: not paused again
+  CHECK(link_dial(&L, false, false, now) == 0 && L.pause_fails == 1);   // it failed
+
+  CHECK(link_dial(&L, true, false, now) == 1);   // the next dial pauses; its end (linked) brings the stream back
+  run(2000);
+  CHECK(link_dial(&L, false, true, now) == -1 && L.pause_fails == 0);
+  run(3200);
+  CHECK(L.state == LINK_LIVE && filter_has_always());
+
+  for (int k = 0; k < 3; k++) {   // three paused dials that fail: the fourth leaves the stream alone
+    CHECK(link_dial(&L, true, false, now) == 1);
+    run(1000);
+    CHECK(link_dial(&L, false, false, now) == -1);
+    run(3200);
+  }
+  CHECK(L.pause_fails == 3 && link_dial(&L, true, false, now) == 0 && !L.paused && !filter_empty());
+  CHECK(link_dial(&L, false, true, now) == 0 && L.pause_fails == 0);   // linked at last: pausing comes back
+
+  link_disconnect(&L, now);   // no stream: a dial pauses nothing
+  CHECK(link_dial(&L, true, false, now) == 0 && !L.paused);
+  link_dial(&L, false, false, now);
+
+  fresh();   // paused, the car's screen brightness holds past its 5 s staleness (no lamps' level for a moment)
+  link_connect(&L, now);
+  run(3200);
+  car_frame(&C, 0x273, 0, BYTES(0, 0, 0, 0, 0, 100, 0, 0), now);
+  double b = car_display_brightness(&C, now);
+  link_dial(&L, true, false, now);
+  run(8000);
+  CHECK(!isnan(b) && car_display_brightness(&C, now) == b);
+  link_dial(&L, false, true, now);
+  run(6000);
+  link_disconnect(&L, now);
+}
+
 static void test_link(void) {
   fresh();   // 'a steady stream: polled ids come and go, the rest stay'
   link_connect(&L, now);
@@ -1022,6 +1075,7 @@ int main(void) {
   test_sparse();
   test_subscribe_list();
   test_link();
+  test_dial_pause();
   {   // the grid's page automation: a situation once it has held (2 s; charging 10 s), said once
     float gs[BS_COUNT];
     for (int k = 0; k < BS_COUNT; k++) gs[k] = NAN;
