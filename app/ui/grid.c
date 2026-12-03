@@ -32,7 +32,7 @@ static const struct {
 	[GW_LINKS] = {"links", "Connections", 2, {{1, 1}, {2, 1}}},
 };
 
-enum { GRID_MAX = 48, GRID_PAGES = 8, GV_TXT = 12 };
+enum { GRID_MAX = 128, GRID_PAGES = 8, GV_TXT = 12 };
 typedef struct {
 	uint8_t type, size; /* size: an index into gw_type[type].sz */
 	uint8_t page;       /* the page it is on (its own: a removal elsewhere moves nothing across pages) */
@@ -210,34 +210,102 @@ static void grid_text(char *out, size_t n)
  * the second the battery's and the power's details and the car's controls. */
 static void grid_default(void)
 {
+	/* Four pages by what the car is doing: 1 driving (the full layout's shape: buttons down each side, the speedometer
+	 * in the middle, power and the battery beside it), 2 parked (doors, locks, climate left on, the tyres and cabin),
+	 * 3 charging (the battery and its figures), 4 comfort (seats, climate, media). Every cell of each page filled. */
 	static const char *const wide = /* the Dash: 14 columns */
-		"speed:2x2;power:2x2;battery:2x2;nav:4x1;media:4x1;combo:2x1:outside,cabin,lv_v;trip:2x1:0;clock:1x1;links:1x1;"
-		"proj:2x1;tyres:2x2;stat:2x1:range;stat:2x1:pack_left;warn:2x1;act:1x1:Lock / Unlock|Lock;act:1x1:Open|Trunk;"
-		"act:1x1:Open|Frunk;act:1x1:Open|Glovebox;act:1x1:Climate Control|Recirculation Toggle;"
-		"act:1x1:Climate Control|Defog/Defrost;stat:2x1:cell_tmin;stat:2x1:degradation;act:1x1:Heated Seats|Toggle FL;"
-		"act:1x1:Heated Seats|Toggle FR;act:1x1:Climate Control|Steering Wheel Heater;act:1x1:Climate Control|AC Toggle;"
-		"act:1x1:Mirrors|Fold mirrors;act:1x1:Charging|Charge Port;stat:2x1:regen_level;|;"
-		"battery:4x2;power:4x2;speed:4x2;act:2x2:Autopilot|Follow Distance;trip:4x2:1;nav:4x2;media:4x2;"
-		"act:2x2:Seat Massage|Left Seat Massage";
+		"act:1x1@0,0:Headlights|High Beam;act:1x1@0,1:Headlights|Fog Lights (beta);act:1x1@0,2:Wipers|Single Wipe;"
+		"act:1x1@0,3:Accessibility|Hazard Lights;act:1x1@1,0:Heated Seats|Toggle FL;"
+		"act:1x1@1,1:Climate Control|Steering Wheel Heater;links:1x1@1,2;clock:1x1@1,3;nav:2x1@2,0;media:2x1@2,1;"
+		"tyres:2x2@2,2;speed:4x4@4,0;power:2x2@8,0;battery:2x2@8,2;act:2x2@10,0:Autopilot|Follow Distance;"
+		"warn:2x1@10,2;combo:2x1@10,3:outside,cabin,lv_v;act:1x1@12,0:Climate Control|Recirculation Toggle;"
+		"act:1x1@12,1:Climate Control|Defog/Defrost;act:1x1@12,2:Climate Control|AC Toggle;proj:1x1@12,3;"
+		"act:1x1@13,0:Heated Seats|Toggle FR;act:1x1@13,1:Climate Control|Fan speed +;"
+		"act:1x1@13,2:Climate Control|Fan speed -;act:1x1@13,3:Accessibility|Voice Command;|;act:1x1@0,0:Open|Trunk;"
+		"act:1x1@0,1:Open|Front Left Door;act:1x1@0,2:Open|Rear Left Door;act:1x1@0,3:Mirrors|Fold mirrors;"
+		"act:1x1@1,0:Lock / Unlock|Lock;act:1x1@1,1:Lock / Unlock|Unlock;act:1x1@1,2:Climate Control|Vent Windows;"
+		"act:1x1@1,3:Open|Glovebox;tyres:2x2@2,0;combo:2x2@2,2:outside,cabin,lv_v;battery:4x4@4,0;stat:2x1@8,0:range;"
+		"stat:2x1@8,1:pack_left;trip:2x2@8,2:0;act:1x1@10,0:Climate Control|Keep Climate On;"
+		"act:1x1@10,1:Climate Control|Camp Mode;act:1x1@10,2:Others|Interior Lights;"
+		"act:1x1@10,3:Seat Massage|Left Seat Massage;act:1x1@11,0:Climate Control|Dog Mode;"
+		"act:1x1@11,1:Climate Control|Bioweapon Defence;act:1x1@11,2:Charging|Charge Port;"
+		"act:1x1@11,3:Seat Massage|Right Seat Massage;act:1x1@12,0:Heated Seats|Toggle FL;"
+		"act:1x1@12,1:Heated Seats|Toggle FR;act:1x1@12,2:Climate Control|Steering Wheel Heater;"
+		"act:1x1@12,3:Climate Control|Climate System ON/OFF;act:1x1@13,0:Open|Frunk;"
+		"act:1x1@13,1:Open|Front Right Door;act:1x1@13,2:Open|Rear Right Door;act:1x1@13,3:Accessibility|Short Honk;"
+		"|;clock:1x1@0,0;links:1x1@1,0;act:1x1@0,1:Charging|Charge Port;"
+		"act:1x1@1,1:Charging|Battery Precondition (beta);stat:2x1@0,2:heating;stat:2x1@0,3:inlet_batt;"
+		"stat:2x1@2,0:pack_left;stat:2x1@2,1:range;stat:2x1@2,2:cell_tmin;stat:2x1@2,3:cell_tmax;battery:4x4@4,0;"
+		"stat:2x1@8,0:power;stat:2x1@8,1:buffer;stat:2x1@8,2:pack_v;stat:2x1@8,3:pack_a;stat:2x1@10,0:imbalance;"
+		"stat:2x1@10,1:degradation;trip:2x2@10,2:1;stat:2x1@12,0:ac_total;stat:2x1@12,1:dc_total;"
+		"stat:2x1@12,2:regen_total;stat:2x1@12,3:used_total;|;act:2x2@0,0:Seat Massage|Left Seat Massage;"
+		"act:2x2@0,2:Seat Adjustment|Left Seat Profile;stat:2x1@2,0:cabin;stat:2x1@2,1:outside;stat:2x1@2,2:fan;"
+		"stat:2x1@2,3:hvac;act:1x1@4,0:Heated Seats|Toggle FL;act:1x1@4,1:Heated Seats|Toggle RL;"
+		"act:1x1@4,2:Heated Seats|Toggle RC;act:1x1@4,3:Heated Seats|All Heaters OFF;"
+		"act:1x1@5,0:Heated Seats|Toggle FR;act:1x1@5,1:Heated Seats|Toggle RR;"
+		"act:1x1@5,2:Heated Seats|Toggle All Rear;act:1x1@5,3:Climate Control|Steering Wheel Heater;"
+		"act:1x1@6,0:Seat Cooling|Toggle FL;act:1x1@6,1:Climate Control|AC Toggle;"
+		"act:1x1@6,2:Climate Control|Defog/Defrost;act:1x1@6,3:Climate Control|Fan speed -;"
+		"act:1x1@7,0:Seat Cooling|Toggle FR;act:1x1@7,1:Climate Control|Recirculation Toggle;"
+		"act:1x1@7,2:Climate Control|Fan speed +;act:1x1@7,3:Climate Control|Rear Fan;"
+		"act:1x1@8,0:Climate Control|Keep Climate On;act:1x1@8,1:Climate Control|Camp Mode;"
+		"act:1x1@8,2:Climate Control|Vent Windows;act:1x1@8,3:Climate Control|Left Air Vent Toggle;"
+		"act:1x1@9,0:Climate Control|Dog Mode;act:1x1@9,1:Climate Control|Bioweapon Defence;"
+		"act:1x1@9,2:Climate Control|Climate System ON/OFF;act:1x1@9,3:Climate Control|Right Air Vent Toggle;"
+		"act:2x2@10,0:Seat Massage|Right Seat Massage;act:2x2@10,2:Seat Adjustment|Right Seat Profile;"
+		"act:1x1@12,0:Others|Interior Lights;act:1x1@13,0:Others|Light Strip Brightness;media:2x1@12,1;"
+		"act:1x1@12,2:Media|Volume Down;act:1x1@13,2:Media|Volume Up;act:1x1@12,3:Media|Play/Pause/Mute;"
+		"act:1x1@13,3:Media|Next song";
 	static const char *const mid = /* the F133: 10 columns */
-		"speed:2x2;power:2x2;battery:2x2;nav:4x1;media:4x1;tyres:2x2;trip:2x2:0;combo:2x2:outside,cabin,lv_v;clock:1x1;"
-		"links:1x1;proj:2x1;warn:2x1;act:1x1:Lock / Unlock|Lock;act:1x1:Open|Trunk;|;"
-		"battery:4x2;power:4x2;stat:2x1:range;stat:2x1:pack_left;act:2x2:Autopilot|Follow Distance;act:1x1:Open|Frunk;"
-		"act:1x1:Open|Glovebox;act:1x1:Heated Seats|Toggle FL;act:1x1:Heated Seats|Toggle FR;"
-		"act:1x1:Climate Control|Steering Wheel Heater;act:1x1:Climate Control|Defog/Defrost;"
-		"act:1x1:Climate Control|Recirculation Toggle;act:1x1:Climate Control|AC Toggle;act:1x1:Mirrors|Fold mirrors;"
-		"act:1x1:Charging|Charge Port;act:1x1:Accessibility|Hazard Lights;act:1x1:Seat Cooling|Toggle FL;"
-		"act:1x1:Seat Cooling|Toggle FR;act:1x1:Climate Control|Fan speed +;act:1x1:Climate Control|Fan speed -;"
-		"act:1x1:Climate Control|Vent Windows";
+		"act:1x1@0,0:Headlights|High Beam;act:1x1@0,1:Headlights|Fog Lights (beta);act:1x1@0,2:Wipers|Single Wipe;"
+		"act:1x1@0,3:Accessibility|Hazard Lights;nav:2x1@1,0;media:2x1@1,1;act:2x2@1,2:Autopilot|Follow Distance;"
+		"speed:4x4@3,0;power:2x2@7,0;battery:2x2@7,2;act:1x1@9,0:Climate Control|Recirculation Toggle;"
+		"act:1x1@9,1:Climate Control|Defog/Defrost;act:1x1@9,2:Climate Control|AC Toggle;"
+		"act:1x1@9,3:Heated Seats|Toggle FL;|;act:1x1@0,0:Open|Trunk;act:1x1@0,1:Open|Front Left Door;"
+		"act:1x1@0,2:Open|Rear Left Door;act:1x1@0,3:Mirrors|Fold mirrors;tyres:2x2@1,0;"
+		"combo:2x2@1,2:outside,cabin,lv_v;battery:4x4@3,0;act:1x1@7,0:Lock / Unlock|Lock;"
+		"act:1x1@7,1:Lock / Unlock|Unlock;act:1x1@7,2:Climate Control|Vent Windows;act:1x1@7,3:Open|Glovebox;"
+		"act:1x1@8,0:Climate Control|Keep Climate On;act:1x1@8,1:Climate Control|Dog Mode;"
+		"act:1x1@8,2:Climate Control|Camp Mode;act:1x1@8,3:Charging|Charge Port;act:1x1@9,0:Open|Frunk;"
+		"act:1x1@9,1:Open|Front Right Door;act:1x1@9,2:Open|Rear Right Door;links:1x1@9,3;|;clock:1x1@0,0;"
+		"links:1x1@1,0;act:1x1@0,1:Charging|Charge Port;act:1x1@1,1:Charging|Battery Precondition (beta);"
+		"stat:2x1@0,2:heating;stat:2x1@0,3:inlet_batt;battery:4x4@2,0;stat:2x1@6,0:power;stat:2x1@6,1:buffer;"
+		"stat:2x1@6,2:pack_left;stat:2x1@6,3:range;stat:2x1@8,0:cell_tmin;stat:2x1@8,1:cell_tmax;"
+		"stat:2x1@8,2:imbalance;stat:2x1@8,3:degradation;|;act:2x2@0,0:Seat Massage|Left Seat Massage;"
+		"act:2x2@0,2:Seat Massage|Right Seat Massage;act:1x1@2,0:Heated Seats|Toggle FL;"
+		"act:1x1@2,1:Heated Seats|Toggle RL;act:1x1@2,2:Climate Control|Steering Wheel Heater;"
+		"act:1x1@2,3:Seat Cooling|Toggle FL;act:1x1@3,0:Heated Seats|Toggle FR;act:1x1@3,1:Heated Seats|Toggle RR;"
+		"act:1x1@3,2:Heated Seats|All Heaters OFF;act:1x1@3,3:Seat Cooling|Toggle FR;"
+		"act:1x1@4,0:Climate Control|AC Toggle;act:1x1@4,1:Climate Control|Defog/Defrost;"
+		"act:1x1@4,2:Climate Control|Fan speed +;act:1x1@4,3:Climate Control|Bioweapon Defence;"
+		"act:1x1@5,0:Climate Control|Recirculation Toggle;act:1x1@5,1:Climate Control|Climate System ON/OFF;"
+		"act:1x1@5,2:Climate Control|Fan speed -;act:1x1@5,3:Others|Interior Lights;stat:2x1@6,0:cabin;"
+		"stat:2x1@6,1:outside;media:2x1@6,2;act:1x1@6,3:Media|Play/Pause/Mute;act:1x1@7,3:Media|Next song;"
+		"act:2x2@8,0:Seat Adjustment|Left Seat Profile;act:2x2@8,2:Seat Adjustment|Right Seat Profile";
 	static const char *const narrow = /* 8 columns (the phone's) */
-		"speed:2x2;power:2x2;battery:2x2;clock:1x1;links:1x1;combo:2x1:outside,cabin,lv_v;nav:4x1;media:4x1;trip:2x1:0;"
-		"warn:2x1;act:1x1:Lock / Unlock|Lock;act:1x1:Open|Trunk;act:1x1:Open|Frunk;act:1x1:Open|Glovebox;|;"
-		"tyres:2x2;battery:4x2;stat:2x1:range;stat:2x1:pack_left;act:2x2:Autopilot|Follow Distance;"
-		"act:1x1:Heated Seats|Toggle FL;act:1x1:Heated Seats|Toggle FR;act:1x1:Climate Control|Steering Wheel Heater;"
-		"act:1x1:Climate Control|Defog/Defrost;act:1x1:Climate Control|Recirculation Toggle;"
-		"act:1x1:Climate Control|AC Toggle;act:1x1:Mirrors|Fold mirrors;act:1x1:Charging|Charge Port;"
-		"act:1x1:Accessibility|Hazard Lights;act:1x1:Seat Cooling|Toggle FL;act:1x1:Seat Cooling|Toggle FR;"
-		"act:1x1:Climate Control|Vent Windows";
+		"act:1x1@0,0:Headlights|High Beam;act:1x1@0,1:Headlights|Fog Lights (beta);act:1x1@0,2:Wipers|Single Wipe;"
+		"act:1x1@0,3:Accessibility|Hazard Lights;speed:4x4@1,0;power:2x2@5,0;battery:2x2@5,2;"
+		"act:1x1@7,0:Climate Control|Recirculation Toggle;act:1x1@7,1:Climate Control|Defog/Defrost;"
+		"act:1x1@7,2:Climate Control|AC Toggle;act:1x1@7,3:Heated Seats|Toggle FL;|;act:1x1@0,0:Open|Trunk;"
+		"act:1x1@0,1:Open|Front Left Door;act:1x1@0,2:Open|Rear Left Door;act:1x1@0,3:Mirrors|Fold mirrors;"
+		"tyres:2x2@1,0;combo:2x2@1,2:outside,cabin,lv_v;battery:2x2@3,0;stat:2x1@3,2:range;stat:2x1@3,3:pack_left;"
+		"act:1x1@5,0:Lock / Unlock|Lock;act:1x1@5,1:Climate Control|Keep Climate On;"
+		"act:1x1@5,2:Climate Control|Camp Mode;act:1x1@5,3:Open|Glovebox;act:1x1@6,0:Lock / Unlock|Unlock;"
+		"act:1x1@6,1:Climate Control|Dog Mode;act:1x1@6,2:Climate Control|Vent Windows;"
+		"act:1x1@6,3:Charging|Charge Port;act:1x1@7,0:Open|Frunk;act:1x1@7,1:Open|Front Right Door;"
+		"act:1x1@7,2:Open|Rear Right Door;links:1x1@7,3;|;battery:4x4@0,0;stat:2x1@4,0:power;stat:2x1@4,1:pack_v;"
+		"stat:2x1@4,2:pack_left;stat:2x1@4,3:range;clock:1x1@6,0;links:1x1@7,0;act:1x1@6,1:Charging|Charge Port;"
+		"act:1x1@7,1:Charging|Battery Precondition (beta);stat:2x1@6,2:cell_tmin;stat:2x1@6,3:heating;|;"
+		"act:2x2@0,0:Seat Massage|Left Seat Massage;act:2x2@0,2:Seat Massage|Right Seat Massage;"
+		"act:1x1@2,0:Heated Seats|Toggle FL;act:1x1@2,1:Heated Seats|Toggle RL;"
+		"act:1x1@2,2:Climate Control|Steering Wheel Heater;act:1x1@2,3:Seat Cooling|Toggle FL;"
+		"act:1x1@3,0:Heated Seats|Toggle FR;act:1x1@3,1:Heated Seats|Toggle RR;"
+		"act:1x1@3,2:Heated Seats|All Heaters OFF;act:1x1@3,3:Seat Cooling|Toggle FR;"
+		"act:1x1@4,0:Climate Control|AC Toggle;act:1x1@4,1:Climate Control|Defog/Defrost;"
+		"act:1x1@4,2:Climate Control|Fan speed +;act:1x1@4,3:Climate Control|Bioweapon Defence;"
+		"act:1x1@5,0:Climate Control|Recirculation Toggle;act:1x1@5,1:Climate Control|Climate System ON/OFF;"
+		"act:1x1@5,2:Climate Control|Fan speed -;act:1x1@5,3:Others|Interior Lights;nav:2x1@6,0;media:2x1@6,1;"
+		"act:2x2@6,2:Autopilot|Follow Distance";
 	grid_parse(GG.cols >= 14 ? wide : GG.cols >= 10 ? mid : narrow);
 }
 
@@ -537,6 +605,21 @@ static const char *act_group(int k)
 /* a button's icon (car_icons_gen.h, the app's kActionIcons), alone on the card: its size, held to the [room] over its
  * state (the 2x2 alone bigger) */
 static float act_icon_d(gsz_t z, float room) { return fminf(GG.ch * (z.h == 2 ? 0.7f : 0.44f), room); }
+/* the words a button's first [n] choices all start with, to a space ("Profile "), or 0: on its choice buttons they say
+ * only what differs */
+static size_t opt_common(const cmdr_car_act *a, int n)
+{
+	const char *w0 = cmdr_car_words[a->first];
+	size_t cut = 0;
+	for (size_t k = 0; w0[k]; k++) {
+		if (w0[k] != ' ') continue;
+		bool all = true;
+		for (int j = 1; j < n && all; j++) all = !strncmp(cmdr_car_words[a->first + j], w0, k + 1) && cmdr_car_words[a->first + j][k + 1];
+		if (all && w0[k + 1]) cut = k + 1;
+		else break;
+	}
+	return cut;
+}
 static bool act_multi(int r) { return r >= 0 && (act_rules[r].how == AR_OPT || act_rules[r].how == AR_MASSAGE_L || act_rules[r].how == AR_MASSAGE_R); }
 static int act_rule(int k)
 {
@@ -607,6 +690,7 @@ static void gmedia_draw(lv_event_t *e)
 		gmedia_tri(l, x, x + t, cy, h, c), gmedia_bar(l, x + t + g, b, cy, h, c), gmedia_bar(l, x + t + g + 2 * b, b, cy, h, c);
 	}
 }
+static void gw_remove_tap(lv_event_t *e);
 static void gw_build(int i)
 {
 	const gwid_t *g = &gw[i];
@@ -716,10 +800,11 @@ static void gw_build(int i)
 		if (opts) {
 			int n = a->n < 4 ? a->n : 4;
 			float g8 = p * 0.6f, bw = (W - 2 * p - (n - 1) * g8) / n;
+			size_t cut = opt_common(a, n); /* ("Profile 1".."Profile 4": 1..4, the word they share left out) */
 			for (int j = 0; j < n; j++) {
 				const char *w = cmdr_car_words[a->first + j];
 				const char *colon = strstr(w, ": ");
-				gv[i].t[2 + j] = gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, colon ? colon + 2 : w);
+				gv[i].t[2 + j] = gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, (colon ? colon + 2 : w) + cut);
 			}
 		}
 		/* its icon alone (the name is the car panel's and the picker's: here it never fits, nor loops): in the middle of
@@ -1052,6 +1137,31 @@ static void gw_build(int i)
 			lv_obj_add_event_cb(h, gw_resize, LV_EVENT_RELEASED, ud);
 			lv_obj_add_event_cb(h, gw_resize, LV_EVENT_PRESS_LOST, ud);
 		}
+	if (grid_edit && gw_n > 1 && !(gpj && i == gpj_i)) { /* the edit mode: a remove button at its top-right corner, a dark
+		                                               * disc with a cross (no bright fill: nothing glares at night) */
+		float d = fmaxf(GG.ch * 0.24f, 30), t = fmaxf(d * 0.08f, 2);
+		lv_obj_t *x = box(c);
+		lv_obj_set_size(x, ri(d), ri(d));
+		align(x, LV_ALIGN_TOP_RIGHT, -ri(GG.ch * 0.05f), ri(GG.ch * 0.05f));
+		lv_obj_set_style_radius(x, LV_RADIUS_CIRCLE, 0);
+		fill(x, 0xFF38363Eu);
+		border(x, W38, 1);
+		static lv_point_precise_t v[2][2];
+		float a = d * 0.3f;
+		v[0][0] = (lv_point_precise_t){ri(a), ri(a)}, v[0][1] = (lv_point_precise_t){ri(d - a), ri(d - a)};
+		v[1][0] = (lv_point_precise_t){ri(d - a), ri(a)}, v[1][1] = (lv_point_precise_t){ri(a), ri(d - a)};
+		for (int k = 0; k < 2; k++) {
+			lv_obj_t *l = lv_line_create(x);
+			lv_obj_remove_style_all(l);
+			lv_line_set_points(l, v[k], 2);
+			lv_obj_set_style_line_width(l, ri(t), 0);
+			lv_obj_set_style_line_color(l, rgb(WHITE), 0);
+			lv_obj_set_style_line_rounded(l, true, 0);
+			lv_obj_set_pos(l, 0, 0);
+		}
+		tappable(x, gw_remove_tap, i, GG.ch * 0.06f);
+		pressed_look(x, 0x40FFFFFF);
+	}
 }
 
 /* ---- the trip: distance and energy over time, from speed and the pack's power (Bluetooth), per period: today (from
@@ -1934,6 +2044,16 @@ static void grid_bg_long(lv_event_t *e) { gw_long(e); }
 
 /* the edit menu of a widget: its sizes (the one it has ticked), what it shows, earlier, later, remove */
 static void grid_menu_pick(int k);
+/* the edit mode's remove button (a card's top-right corner): the widget gone, at once (Undo brings it back) */
+static void gw_remove_tap(lv_event_t *e)
+{
+	int i = (int)(intptr_t)lv_event_get_user_data(e);
+	if (!grid_edit || i < 0 || i >= gw_n || gw_n <= 1) return; /* (none left would be the default set again) */
+	if (grid_swiped_at && lv_tick_elaps(grid_swiped_at) < 400) return;
+	memmove(&gw[i], &gw[i + 1], (gw_n - i - 1) * sizeof gw[0]);
+	gw_n--, gw_fix = -1;
+	grid_commit();
+}
 static void grid_menu(int i)
 {
 	grid_sel = i;

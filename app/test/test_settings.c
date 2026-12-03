@@ -102,6 +102,17 @@ int main(void) {
   settings_save(&back);
   CHECK(strstr(slurp("settings.conf"), "\nota_auto = 1\n") != NULL);   // S99ota greps this exact form
   { dash_settings_t again; settings_load(&again, &cf); CHECK(again.ota_auto); }
+  { /* a grid layout near its limit (four full pages: ~3700 characters, up to 5999) saved and read back whole */
+    static dash_settings_t big, again;
+    big = back;
+    size_t n = 0;
+    while (n + 40 < sizeof big.grid - 1) n += (size_t)snprintf(big.grid + n, sizeof big.grid - n, "act:1x1@%zu,0:Open|Trunk;", n % 14);
+    big.grid[n - 1] = 0;
+    CHECK(strlen(big.grid) > 5900 && settings_save(&big) == 0);
+    settings_load(&again, &cf);
+    CHECK(!strcmp(again.grid, big.grid) && again.ota_auto);   // (and the lines after it read as before)
+    settings_save(&back);
+  }
   back.aa_low_res = true;                                                    // Android Auto's lower resolution
   CHECK(settings_save(&back) == 0);
   CHECK(strstr(slurp("settings.conf"), "\naa_low_res = 1\n") != NULL);   // aa reads this exact form

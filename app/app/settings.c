@@ -115,7 +115,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
   snprintf(st->panda_host, sizeof st->panda_host, "%s", cf->panda_host);
   st->panda_port = cf->panda_port;
   settings_car_saved = false;
-  char path[256], line[2048];   // (the grid's line is long)
+  char path[256], line[8192];   // (the grid's line is long)
   FILE *f;
   if (settings_root) {
     snprintf(path, sizeof path, "%s/settings.conf", settings_root);
@@ -247,7 +247,7 @@ int settings_save(dash_settings_t *st) {
   }
 
   int rc = 0;
-  char text[4096];   // (the grid's line is long)
+  static char text[12288];   // (the grid's line is long; static: off the stack)
   snprintf(text, sizeof text,
            "minor_figures = %d\nclock_24h = %d\nbrightness_pct = %d\nfollow_car = %d\nfollow_offset = %d\nssh = %d\nrecord = %d\n"
            "car = %s\nsparse = %d\nwifi_first = %d\ntz = %s\npanda_host = %s\npanda_port = %d\nota_auto = %d\naa_low_res = %d\n"

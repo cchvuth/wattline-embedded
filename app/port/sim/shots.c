@@ -827,10 +827,18 @@ int main(int argc, char **argv)
 		dash_ui_settings(&st);
 		bad |= shot(d, out, "grid-default", &s, -1);
 		clock_ms += 800;
-		swipe(W * 3 / 4, H / 2, W / 4, H / 2); /* its second page: the details and the controls */
+		swipe(W * 3 / 4, H / 2, W / 4, H / 2); /* its pages: driving, parked, charging, comfort */
 		bad |= shot(d, out, "grid-default-2", &s, -1);
+		bad |= expect(shown_with(dash_ui_grid(), &ic_a_trunk) != NULL, "the default set's second page: parked (the trunk)");
 		clock_ms += 800;
-		swipe(W / 4, H / 2, W * 3 / 4, H / 2);
+		swipe(W * 3 / 4, H / 2, W / 4, H / 2);
+		bad |= shot(d, out, "grid-default-3", &s, -1);
+		bad |= expect(find_shown_label(dash_ui_grid(), "BATTERY HEATING") != NULL, "the default set's third page: charging");
+		clock_ms += 800;
+		swipe(W * 3 / 4, H / 2, W / 4, H / 2);
+		bad |= shot(d, out, "grid-default-4", &s, -1);
+		bad |= expect(find_shown_label(dash_ui_grid(), "CABIN") != NULL, "the default set's fourth page: comfort");
+		for (int k = 0; k < 3; k++) clock_ms += 800, swipe(W / 4, H / 2, W * 3 / 4, H / 2);
 		{ /* the buttons lit as the car is: the trunk open, the driver's seat heater on, locked, recirculation off (Fresh
 		   * lit), the follow distance at 3, a massage running, the press out on Frunk (its edge) */
 			dash_state_t b = s;
@@ -952,6 +960,12 @@ int main(int argc, char **argv)
 		{ /* the edit mode's corner handle: the speedometer dragged twice as wide (4x2), saved; Undo. A card held at the
 		   * screen's right edge: the next page; dropped there, it is on it */
 			lv_obj_t *gr = dash_ui_grid();
+			/* (a layout of its own, not the default set: the speedometer first, Lock on the first of two pages) */
+			static const char fix[] = "speed:2x2;power:2x2;battery:2x2;act:1x1:Lock / Unlock|Lock;act:1x1:Open|Trunk;|;"
+						  "battery:4x2;power:4x2";
+			snprintf(st.grid, sizeof st.grid, "%s", fix);
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-handles-before", &s, -1);
 			saves = 0;
 			clock_ms += 800;
 			touch(W / 10, H / 4, 900); /* the edit mode */
@@ -964,7 +978,7 @@ int main(int argc, char **argv)
 			bad |= expect(sp && saves >= 1 && !strncmp(saved.grid, "speed:4x2@0,0;", 14), "the grid's handle: the speedometer at 4x2");
 			bad |= shot(d, out, "grid-handle-resized", &s, -1);
 			clock_ms += 800;
-			bad |= expect(tap_label(lv_layer_top(), "Undo") && !saved.grid[0], "the grid's handle: undone (the default set again)");
+			bad |= expect(tap_label(lv_layer_top(), "Undo") && !strcmp(saved.grid, fix), "the grid's handle: undone (the layout as it was)");
 			bad |= shot(d, out, "grid-handle-undone", &s, -1);
 			{ /* the handle pulled left (to shrink) on a grid of two pages: no page turned under it */
 				lv_obj_t *sp2 = find_shown_label(gr, "km/h");
@@ -1014,6 +1028,30 @@ int main(int argc, char **argv)
 			bad |= shot(d, out, "grid-dragged", &s, -1);
 			bad |= expect(sp && bat && saves >= 1 && !strncmp(saved.grid, "battery:2x2@0,0;power:2x2@2,0;speed:2x2@4,0;", 44), /* (the same size: swapped) */
 				      "the grid's drag and drop: the speedometer in the battery's place");
+			tap_label(lv_layer_top(), "Done");
+		}
+		{ /* the edit mode's remove button, at a card's top-right corner: the widget gone at once; Undo brings it back */
+			lv_obj_t *gr = dash_ui_grid();
+			static const char fix[] = "speed:2x2;power:2x2;battery:2x2";
+			snprintf(st.grid, sizeof st.grid, "%s", fix);
+			dash_ui_settings(&st);
+			bad |= shot(d, out, "grid-remove-before", &s, -1);
+			lv_obj_t *sp = find_shown_label(gr, "km/h");
+			lv_area_t a = {0};
+			if (sp) lv_obj_get_coords(lv_obj_get_parent(sp), &a);
+			clock_ms += 800;
+			touch((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 900); /* the edit mode */
+			bad |= shot(d, out, "grid-remove-edit", &s, -1);
+			saves = 0;
+			clock_ms += 800;
+			int k = (a.y2 - a.y1) * 17 / 200; /* (the button's middle: 0.17 of a row in from the corner, the card two rows) */
+			touch(a.x2 - k, a.y1 + k, 60);
+			bad |= shot(d, out, "grid-removed", &s, -1);
+			bad |= expect(sp && saves >= 1 && !strstr(saved.grid, "speed:") && strstr(saved.grid, "power:"),
+				      "the edit mode's remove button: the speedometer gone");
+			clock_ms += 800;
+			bad |= expect(tap_label(lv_layer_top(), "Undo") && !strcmp(saved.grid, fix), "the remove undone");
+			clock_ms += 800;
 			tap_label(lv_layer_top(), "Done");
 		}
 		{ /* Android Auto inside its widget: offered (its region written) and started by itself as it comes into view,
