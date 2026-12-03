@@ -59,6 +59,7 @@ extern const lv_image_dsc_t ic_a_save;
 extern const lv_image_dsc_t ic_a_seat;
 extern const lv_image_dsc_t ic_a_seat_cool;
 extern const lv_image_dsc_t ic_a_seat_heat;
+extern const lv_image_dsc_t ic_a_seat_profile;
 extern const lv_image_dsc_t ic_a_shield;
 extern const lv_image_dsc_t ic_a_snow;
 extern const lv_image_dsc_t ic_a_speed;
@@ -154,9 +155,9 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_seat,
     &ic_a_seat,
     &ic_a_seat,
-    &ic_a_seat,
+    &ic_a_seat_profile,
     &ic_a_save,
-    &ic_a_seat,
+    &ic_a_seat_profile,
     &ic_a_save,
     &ic_a_massage_l,
     &ic_a_massage_r,
@@ -249,8 +250,8 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_tune,
     &ic_a_tune,
     &ic_a_track,
-    &ic_a_tune,
-    &ic_a_tune,
+    &ic_a_track,
+    &ic_a_track,
     &ic_a_interior,
     &ic_a_light,
     &ic_a_park_brake,
@@ -432,7 +433,7 @@ static const char *const car_act_tag[182] = {
     "STD",
     "SPORT",
     "TRACK",
-    "",
+    "ON",
     "STAB",
     "BAL",
     "",

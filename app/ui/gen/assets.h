@@ -94,6 +94,7 @@ extern const lv_image_dsc_t ic_a_save;
 extern const lv_image_dsc_t ic_a_seat;
 extern const lv_image_dsc_t ic_a_seat_cool;
 extern const lv_image_dsc_t ic_a_seat_heat;
+extern const lv_image_dsc_t ic_a_seat_profile;
 extern const lv_image_dsc_t ic_a_shield;
 extern const lv_image_dsc_t ic_a_snow;
 extern const lv_image_dsc_t ic_a_speed;
