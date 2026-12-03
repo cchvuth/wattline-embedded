@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tesla_dash/car.dart';
+import 'package:tesla_dash/car_actions.dart';
 import 'package:tesla_dash/glyphs.dart';
 import 'package:tesla_dash/main.dart';
 
@@ -67,9 +68,9 @@ final icons = <(String, Widget Function(double), double, double)>[
     ('i_p_$n', (s) => Icon(i, size: s, color: Colors.white), 18, px * S('panel')),
   for (final (n, i) in [('back', Icons.arrow_back), ('close', Icons.close), ('delete', Icons.delete_outline)])
     ('i_p_$n', (s) => Icon(i, size: s, color: Colors.white), 24, px * S('panel')),
-  // Each car action's icon (car_actions.dart icon:, glyphs.dart kActionIcons): the grid's buttons and the car panel's,
+  // Each car action's icon, its own (car_actions.dart icon:, glyphs.dart ActionIcon): the grid's buttons and the car panel's,
   // drawn smaller there by scale
-  for (final n in kActionIcons.keys) ('i_a_$n', (s) => ActionIcon(n, size: s, color: Colors.white), 24, px * S('panel')),
+  for (final a in kCarActions) ('i_a_${actionIconName(a.icon)}', (s) => ActionIcon(a.icon, size: s, color: Colors.white), 24, px * S('panel')),
 ];
 
 final cars = {'y': Car.modelY7, 'yl': Car.modelYL, 'three': Car.model3};

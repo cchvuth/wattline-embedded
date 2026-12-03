@@ -1566,26 +1566,16 @@ static void set_chips(const dash_state_t *s)
 			const cmdr_car_act *a = &cmdr_car_acts[slot_act[i]];
 			const lv_image_dsc_t *src = car_act_icon[slot_act[i]];
 			bool pending = s->press_pending >= ACT_COUNT + a->first && s->press_pending < ACT_COUNT + a->first + a->n;
-			const char *tag = car_act_tag[slot_act[i]]; /* where others share its icon: its side or level under it, as the
-			                                             * massage chips' L / R */
-			show(c->note, tag[0]), show(c->word, false), show(c->icon, true);
+			show(c->note, false), show(c->word, false), show(c->icon, true);
 			fill(c->box, 0);
 			border(c->box, pending ? ACCENT : W70, pending ? PC(2) : PC(1));
 			icon_color(c->icon, WHITE);
-			if (chip_shown[i] != slot_act[i]) { /* laid out again whenever the action changes (an icon two share: its tag) */
+			if (chip_shown[i] != slot_act[i]) { /* laid out again whenever the action changes */
 				chip_shown[i] = slot_act[i];
 				img_src(c->icon, src);
-				lv_image_set_scale(c->icon, (uint32_t)(256 * PC(tag[0] ? 22 : 24) / src->header.h + 0.5f));
-				if (!tag[0]) align(c->icon, LV_ALIGN_CENTER, 0, 0);
-				else { /* the massage chips' layout: a 22 dp glyph over the word, the pair centred */
-					set_text(c->note, "%s", tag);
-					text_color(c->note, WHITE);
-					const lv_font_t *f = lv_obj_get_style_text_font(c->note, 0);
-					float gh = PC(22), th = lv_font_get_line_height(f) * 1.1f / 1.172f, top = (PC(42) - PC(2) - gh - th) / 2;
-					/* (the image object keeps its asset's size: its middle where a 22 dp glyph's would be) */
-					align(c->icon, LV_ALIGN_TOP_MID, 0, ri(top + gh / 2 - src->header.h / 2.0f));
-					put_text(c->note, 1, (PC(52) - 2 * ri(PC(1))) / 2, top + gh + baseline_in(f, 1.1f), PC(52) - 2 * ri(PC(1)));
-				}
+				/* its icon its own (a badge where it shares a symbol: then a little bigger, the badge read) */
+				lv_image_set_scale(c->icon, (uint32_t)(256 * PC(car_act_badged[slot_act[i]] ? 30 : 24) / src->header.h + 0.5f));
+				align(c->icon, LV_ALIGN_CENTER, 0, 0);
 			}
 			continue;
 		}
