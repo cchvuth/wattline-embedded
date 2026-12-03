@@ -341,7 +341,7 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "touch-car-panel-slots", &s, -1);
 		bad |= expect(tap_label(lv_layer_top(), "Left 2: Mirror tilt"), "in place of the mirror's button");
 		bad |= shot(d, out, "touch-slot-glovebox", &s, DASH_VIEW_DASH);
-		bad |= expect(shown_with(lv_screen_active(), &ic_a_glovebox) != NULL, "the dash: the glovebox in the mirror's place");
+		bad |= expect(shown_with(lv_screen_active(), &ic_a_svg_open_glovebox) != NULL, "the dash: the glovebox in the mirror's place");
 		dash_ui_show(DASH_VIEW_CAR_PANEL); /* one whose symbol others share: its own icon, a badge telling it apart */
 		clock_ms += 600;
 		bad |= expect(tap_label(lv_screen_active(), "Toggle FL") && tap_label(lv_layer_top(), "Add to home screen") &&
@@ -354,7 +354,7 @@ int main(int argc, char **argv)
 		bad |= expect(tap_label(lv_screen_active(), "Restore default buttons"), "the dash's own buttons back");
 		dash_ui_show(DASH_VIEW_DASH);
 		bad |= shot(d, out, "touch-slots-restored", &s, DASH_VIEW_DASH);
-		bad |= expect(shown_with(lv_screen_active(), &ic_mirror) && !shown_with(lv_screen_active(), &ic_a_glovebox) &&
+		bad |= expect(shown_with(lv_screen_active(), &ic_mirror) && !shown_with(lv_screen_active(), &ic_a_svg_open_glovebox) &&
 			      !shown_with(lv_screen_active(), &ic_a_seat_heat_p_mt_fl), "the dash's own buttons back: their glyphs, no action's");
 		dash_settings_t st = {.minor_figures = true, .hour12 = true, .brightness_pct = 70, .follow_car = true, .car = 4, .sparse = true, .wifi_first = true, .net_count = 3,
 				      .net = {{"S3XY_OBD", ""}, {"Home WiFi", ""}, {"Phone hotspot", ""}},
@@ -1175,7 +1175,7 @@ int main(int argc, char **argv)
 				clock_ms += 800;
 				bad |= expect(tap_label(lv_layer_top(), "Climate"), "the buttons: the climate's");
 				bad |= shot(d, out, "grid-add-buttons", &s, -1);
-				bad |= expect(find_shown_label(lv_layer_top(), "Defog/Defrost") && shown_with(lv_layer_top(), &ic_a_defrost),
+				bad |= expect(find_shown_label(lv_layer_top(), "Defog/Defrost") && shown_with(lv_layer_top(), &ic_a_svg_clim_defog_defrost),
 					      "the buttons' list: a name with its icon");
 				clock_ms += 800;
 				touch(2, 2, 60); /* (closed: a tap off it) */
