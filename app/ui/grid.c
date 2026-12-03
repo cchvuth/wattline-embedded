@@ -818,6 +818,7 @@ static void gw_build(int i)
 		float word = act_multi(gv[i].rule) ? GG.ch * 0.24f : GG.ch * 0.14f; /* (a word under it takes more than a dash) */
 		float bot = opts ? p * 1.6f + bh : st ? p * 1.1f + word : p, top = st || opts ? p : bot;
 		float d = act_icon_d(z, H - top - bot);
+		if (car_act_badged[g->arg[0]]) d = fminf(d * 1.3f, H - top - bot); /* (its badge read: the symbol 70 % of it) */
 		align(icon_px(c, car_act_icon[g->arg[0]], WHITE, d), LV_ALIGN_TOP_MID, 0, ri(top + (H - top - bot - d) / 2));
 		if (gv[i].rule >= 0 && !(act_multi(gv[i].rule) && gv[i].t[2] && a->n <= 4)) { /* its state under its icon: a dash (on / off), or a
 			* word (one of more states; the 2x2's choices show it themselves) */

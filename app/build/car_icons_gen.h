@@ -9,8 +9,8 @@ extern const lv_image_dsc_t ic_a_glovebox;
 extern const lv_image_dsc_t ic_a_speed_p_tg;
 extern const lv_image_dsc_t ic_a_speed_p_s_c;
 extern const lv_image_dsc_t ic_a_speed_p_s_s;
-extern const lv_image_dsc_t ic_a_speed_p_s_p;
-extern const lv_image_dsc_t ic_a_speed_p_t_p;
+extern const lv_image_dsc_t ic_a_speed_p_s_pl;
+extern const lv_image_dsc_t ic_a_speed_p_t_pl;
 extern const lv_image_dsc_t ic_a_regen_p_vt_0;
 extern const lv_image_dsc_t ic_a_regen_p_vt_1;
 extern const lv_image_dsc_t ic_a_regen_p_vt_2;
@@ -31,17 +31,17 @@ extern const lv_image_dsc_t ic_a_cruise_down_p_s_5;
 extern const lv_image_dsc_t ic_a_cruise_up_p_s_5;
 extern const lv_image_dsc_t ic_a_cruise;
 extern const lv_image_dsc_t ic_a_autopilot;
-extern const lv_image_dsc_t ic_a_autopilot_p_s_h;
+extern const lv_image_dsc_t ic_a_autopilot_p_mi_hand;
 extern const lv_image_dsc_t ic_a_autopilot_p_s_on;
-extern const lv_image_dsc_t ic_a_autopilot_p_s_max;
+extern const lv_image_dsc_t ic_a_autopilot_p_v_4;
 extern const lv_image_dsc_t ic_a_gap;
-extern const lv_image_dsc_t ic_a_vol_down;
-extern const lv_image_dsc_t ic_a_vol_up;
+extern const lv_image_dsc_t ic_a_speaker_p_s_n;
+extern const lv_image_dsc_t ic_a_speaker_p_s__p_;
 extern const lv_image_dsc_t ic_a_next;
 extern const lv_image_dsc_t ic_a_prev;
 extern const lv_image_dsc_t ic_a_play;
 extern const lv_image_dsc_t ic_a_battery_heat;
-extern const lv_image_dsc_t ic_a_charge_port;
+extern const lv_image_dsc_t ic_a_plug;
 extern const lv_image_dsc_t ic_a_mirror;
 extern const lv_image_dsc_t ic_a_mirror_dim;
 extern const lv_image_dsc_t ic_a_mirror_fold;
@@ -85,18 +85,18 @@ extern const lv_image_dsc_t ic_a_fan_p_s__p_;
 extern const lv_image_dsc_t ic_a_fan_p_s_n;
 extern const lv_image_dsc_t ic_a_fan_p_s__p_3;
 extern const lv_image_dsc_t ic_a_fan_p_s_n3;
-extern const lv_image_dsc_t ic_a_fan_p_s_min;
-extern const lv_image_dsc_t ic_a_fan_p_s_max;
+extern const lv_image_dsc_t ic_a_fan_p_v_1;
+extern const lv_image_dsc_t ic_a_fan_p_v_4;
 extern const lv_image_dsc_t ic_a_fan_p_m_r;
 extern const lv_image_dsc_t ic_a_defrost;
-extern const lv_image_dsc_t ic_a_recirc;
-extern const lv_image_dsc_t ic_a_recirc_p_s_on;
-extern const lv_image_dsc_t ic_a_recirc_p_s_f;
+extern const lv_image_dsc_t ic_a_recirc_iso_p_tg;
+extern const lv_image_dsc_t ic_a_recirc_iso;
+extern const lv_image_dsc_t ic_a_fresh_iso;
+extern const lv_image_dsc_t ic_a_snow_p_tg;
 extern const lv_image_dsc_t ic_a_snow;
-extern const lv_image_dsc_t ic_a_snow_p_s_on;
 extern const lv_image_dsc_t ic_a_snow_p_off;
-extern const lv_image_dsc_t ic_a_shield;
-extern const lv_image_dsc_t ic_a_thermostat;
+extern const lv_image_dsc_t ic_a_biohazard;
+extern const lv_image_dsc_t ic_a_fan_p_mi_lock;
 extern const lv_image_dsc_t ic_a_pets;
 extern const lv_image_dsc_t ic_a_camp;
 extern const lv_image_dsc_t ic_a_power;
@@ -107,11 +107,11 @@ extern const lv_image_dsc_t ic_a_air_p_mt_fr;
 extern const lv_image_dsc_t ic_a_air_p_mo_fr;
 extern const lv_image_dsc_t ic_a_high;
 extern const lv_image_dsc_t ic_a_low;
-extern const lv_image_dsc_t ic_a_high_p_z;
-extern const lv_image_dsc_t ic_a_high_p_zz;
+extern const lv_image_dsc_t ic_a_high_p_s_1x;
+extern const lv_image_dsc_t ic_a_high_p_s_x3;
 extern const lv_image_dsc_t ic_a_fog;
 extern const lv_image_dsc_t ic_a_fog_rear;
-extern const lv_image_dsc_t ic_a_fog_p_s_all;
+extern const lv_image_dsc_t ic_a_fog_p_g_fog_rear;
 extern const lv_image_dsc_t ic_a_brake_lights;
 extern const lv_image_dsc_t ic_a_wiper_p_s__p_;
 extern const lv_image_dsc_t ic_a_wiper_p_s_n;
@@ -128,26 +128,26 @@ extern const lv_image_dsc_t ic_a_wiper_p_v_2;
 extern const lv_image_dsc_t ic_a_wiper_p_v_3;
 extern const lv_image_dsc_t ic_a_wiper_p_v_4;
 extern const lv_image_dsc_t ic_a_wiper_p_s_a;
-extern const lv_image_dsc_t ic_a_wiper_p_p_o;
-extern const lv_image_dsc_t ic_a_washer;
+extern const lv_image_dsc_t ic_a_wiper_p_s_1x;
+extern const lv_image_dsc_t ic_a_washer_iso;
 extern const lv_image_dsc_t ic_a_creep;
 extern const lv_image_dsc_t ic_a_hold;
 extern const lv_image_dsc_t ic_a_roll;
 extern const lv_image_dsc_t ic_a_grip_p_s_d;
 extern const lv_image_dsc_t ic_a_grip_p_s_pro;
-extern const lv_image_dsc_t ic_a_grip_p_s_s;
-extern const lv_image_dsc_t ic_a_grip_p_snow;
+extern const lv_image_dsc_t ic_a_grip_p_spin;
+extern const lv_image_dsc_t ic_a_grip_p_mi_mtn;
 extern const lv_image_dsc_t ic_a_grip;
-extern const lv_image_dsc_t ic_a_grip_p_x_f;
-extern const lv_image_dsc_t ic_a_grip_p_x_r;
+extern const lv_image_dsc_t ic_a_grip_p_xo_f;
+extern const lv_image_dsc_t ic_a_grip_p_xo_r;
 extern const lv_image_dsc_t ic_a_turn_l;
 extern const lv_image_dsc_t ic_a_turn_r;
-extern const lv_image_dsc_t ic_a_turn_l_p_s_3;
-extern const lv_image_dsc_t ic_a_turn_r_p_s_3;
-extern const lv_image_dsc_t ic_a_honk_p_p_o;
+extern const lv_image_dsc_t ic_a_turn_l_p_chev_l;
+extern const lv_image_dsc_t ic_a_turn_r_p_chev_r;
 extern const lv_image_dsc_t ic_a_honk_p_p_n;
+extern const lv_image_dsc_t ic_a_honk_p_p__;
 extern const lv_image_dsc_t ic_a_honk_p_p_d;
-extern const lv_image_dsc_t ic_a_honk_p_p_oo;
+extern const lv_image_dsc_t ic_a_honk_p_p_dd;
 extern const lv_image_dsc_t ic_a_hazard;
 extern const lv_image_dsc_t ic_a_mic;
 extern const lv_image_dsc_t ic_a_camera;
@@ -161,11 +161,11 @@ extern const lv_image_dsc_t ic_a_gear_dr;
 extern const lv_image_dsc_t ic_a_lock_p_tg;
 extern const lv_image_dsc_t ic_a_lock_open;
 extern const lv_image_dsc_t ic_a_lock;
-extern const lv_image_dsc_t ic_a_lock_p_s_s;
-extern const lv_image_dsc_t ic_a_child_p_m_b;
-extern const lv_image_dsc_t ic_a_child_p_m_rl;
-extern const lv_image_dsc_t ic_a_child_p_m_rr;
-extern const lv_image_dsc_t ic_a_tune_p_s_s;
+extern const lv_image_dsc_t ic_a_lock_p_mi_mute;
+extern const lv_image_dsc_t ic_a_child_lock_p_m_b;
+extern const lv_image_dsc_t ic_a_child_lock_p_m_rl;
+extern const lv_image_dsc_t ic_a_child_lock_p_m_rr;
+extern const lv_image_dsc_t ic_a_tune_p_s_c;
 extern const lv_image_dsc_t ic_a_tune_p_s_sp;
 extern const lv_image_dsc_t ic_a_tune_p_s_t;
 extern const lv_image_dsc_t ic_a_track;
@@ -174,10 +174,10 @@ extern const lv_image_dsc_t ic_a_track_p_s_h;
 extern const lv_image_dsc_t ic_a_interior;
 extern const lv_image_dsc_t ic_a_light;
 extern const lv_image_dsc_t ic_a_park_brake;
-extern const lv_image_dsc_t ic_a_thanks_p_s_1;
-extern const lv_image_dsc_t ic_a_thanks_p_s_2;
-extern const lv_image_dsc_t ic_a_thanks_p_s_3;
-extern const lv_image_dsc_t ic_a_truck;
+extern const lv_image_dsc_t ic_a_thanks_p_p_o;
+extern const lv_image_dsc_t ic_a_thanks_p_p_oo;
+extern const lv_image_dsc_t ic_a_thanks_p_p_ooo;
+extern const lv_image_dsc_t ic_a_truck_p_mi_thumb;
 extern const lv_image_dsc_t ic_a_wash;
 extern const lv_image_dsc_t ic_a_grok;
 extern const lv_image_dsc_t ic_a_walk;
@@ -192,8 +192,8 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_speed_p_tg,
     &ic_a_speed_p_s_c,
     &ic_a_speed_p_s_s,
-    &ic_a_speed_p_s_p,
-    &ic_a_speed_p_t_p,
+    &ic_a_speed_p_s_pl,
+    &ic_a_speed_p_t_pl,
     &ic_a_regen_p_vt_0,
     &ic_a_regen_p_vt_1,
     &ic_a_regen_p_vt_2,
@@ -214,17 +214,17 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_cruise_up_p_s_5,
     &ic_a_cruise,
     &ic_a_autopilot,
-    &ic_a_autopilot_p_s_h,
+    &ic_a_autopilot_p_mi_hand,
     &ic_a_autopilot_p_s_on,
-    &ic_a_autopilot_p_s_max,
+    &ic_a_autopilot_p_v_4,
     &ic_a_gap,
-    &ic_a_vol_down,
-    &ic_a_vol_up,
+    &ic_a_speaker_p_s_n,
+    &ic_a_speaker_p_s__p_,
     &ic_a_next,
     &ic_a_prev,
     &ic_a_play,
     &ic_a_battery_heat,
-    &ic_a_charge_port,
+    &ic_a_plug,
     &ic_a_mirror,
     &ic_a_mirror_dim,
     &ic_a_mirror_fold,
@@ -268,18 +268,18 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_fan_p_s_n,
     &ic_a_fan_p_s__p_3,
     &ic_a_fan_p_s_n3,
-    &ic_a_fan_p_s_min,
-    &ic_a_fan_p_s_max,
+    &ic_a_fan_p_v_1,
+    &ic_a_fan_p_v_4,
     &ic_a_fan_p_m_r,
     &ic_a_defrost,
-    &ic_a_recirc,
-    &ic_a_recirc_p_s_on,
-    &ic_a_recirc_p_s_f,
+    &ic_a_recirc_iso_p_tg,
+    &ic_a_recirc_iso,
+    &ic_a_fresh_iso,
+    &ic_a_snow_p_tg,
     &ic_a_snow,
-    &ic_a_snow_p_s_on,
     &ic_a_snow_p_off,
-    &ic_a_shield,
-    &ic_a_thermostat,
+    &ic_a_biohazard,
+    &ic_a_fan_p_mi_lock,
     &ic_a_pets,
     &ic_a_camp,
     &ic_a_power,
@@ -290,11 +290,11 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_air_p_mo_fr,
     &ic_a_high,
     &ic_a_low,
-    &ic_a_high_p_z,
-    &ic_a_high_p_zz,
+    &ic_a_high_p_s_1x,
+    &ic_a_high_p_s_x3,
     &ic_a_fog,
     &ic_a_fog_rear,
-    &ic_a_fog_p_s_all,
+    &ic_a_fog_p_g_fog_rear,
     &ic_a_brake_lights,
     &ic_a_wiper_p_s__p_,
     &ic_a_wiper_p_s_n,
@@ -311,26 +311,26 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_wiper_p_v_3,
     &ic_a_wiper_p_v_4,
     &ic_a_wiper_p_s_a,
-    &ic_a_wiper_p_p_o,
-    &ic_a_washer,
+    &ic_a_wiper_p_s_1x,
+    &ic_a_washer_iso,
     &ic_a_creep,
     &ic_a_hold,
     &ic_a_roll,
     &ic_a_grip_p_s_d,
     &ic_a_grip_p_s_pro,
-    &ic_a_grip_p_s_s,
-    &ic_a_grip_p_snow,
+    &ic_a_grip_p_spin,
+    &ic_a_grip_p_mi_mtn,
     &ic_a_grip,
-    &ic_a_grip_p_x_f,
-    &ic_a_grip_p_x_r,
+    &ic_a_grip_p_xo_f,
+    &ic_a_grip_p_xo_r,
     &ic_a_turn_l,
     &ic_a_turn_r,
-    &ic_a_turn_l_p_s_3,
-    &ic_a_turn_r_p_s_3,
-    &ic_a_honk_p_p_o,
+    &ic_a_turn_l_p_chev_l,
+    &ic_a_turn_r_p_chev_r,
     &ic_a_honk_p_p_n,
+    &ic_a_honk_p_p__,
     &ic_a_honk_p_p_d,
-    &ic_a_honk_p_p_oo,
+    &ic_a_honk_p_p_dd,
     &ic_a_hazard,
     &ic_a_mic,
     &ic_a_camera,
@@ -344,11 +344,11 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_lock_p_tg,
     &ic_a_lock_open,
     &ic_a_lock,
-    &ic_a_lock_p_s_s,
-    &ic_a_child_p_m_b,
-    &ic_a_child_p_m_rl,
-    &ic_a_child_p_m_rr,
-    &ic_a_tune_p_s_s,
+    &ic_a_lock_p_mi_mute,
+    &ic_a_child_lock_p_m_b,
+    &ic_a_child_lock_p_m_rl,
+    &ic_a_child_lock_p_m_rr,
+    &ic_a_tune_p_s_c,
     &ic_a_tune_p_s_sp,
     &ic_a_tune_p_s_t,
     &ic_a_track,
@@ -357,12 +357,12 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_interior,
     &ic_a_light,
     &ic_a_park_brake,
-    &ic_a_thanks_p_s_1,
-    &ic_a_thanks_p_s_2,
-    &ic_a_thanks_p_s_3,
-    &ic_a_truck,
+    &ic_a_thanks_p_p_o,
+    &ic_a_thanks_p_p_oo,
+    &ic_a_thanks_p_p_ooo,
+    &ic_a_truck_p_mi_thumb,
     &ic_a_wash,
     &ic_a_grok,
     &ic_a_walk,
 };
-static const unsigned char car_act_badged[182] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0};
+static const unsigned char car_act_badged[182] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0};
