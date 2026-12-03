@@ -84,7 +84,7 @@ static float split_x;             /* the split's card's left edge (the ring left
 /* the settings as last handed over (dash_ui_settings); the screen's edits go back through save() */
 static dash_settings_t ST = {.minor_figures = true, .brightness_pct = 80, .follow_car = true, .unit_miles = -1, .unit_f = -1, .unit_psi = -1,
 			      .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G},
-			      .grid_mode = DASH_GRID_OFF, .grid_bg = 5};
+			      .grid_mode = DASH_GRID_OFF, .grid_bg = 5, .grid_auto = {1, 2, 3}};
 
 /* what this unit is called in its own texts: the Dash, or the phone layout's screen */
 #if DASH_PHONE_LAYOUT
@@ -3750,6 +3750,21 @@ static void grid_bg_tap(lv_event_t *e)
 	grid_bg_look();
 	save(DASH_SETTINGS_SAVE);
 }
+/* the grid's page for driving, parked, charging (ST.grid_auto): Off, Page 1..8 (a tap, the next) */
+static lv_obj_t *set_auto_btn[3];
+static void grid_auto_look(void)
+{
+	for (int k = 0; k < 3; k++)
+		if (set_auto_btn[k])
+			set_text(lv_obj_get_child(set_auto_btn[k], 0), ST.grid_auto[k] ? "Page %d" : "Off", ST.grid_auto[k]);
+}
+static void grid_auto_tap(lv_event_t *e)
+{
+	int k = (int)(intptr_t)lv_event_get_user_data(e);
+	ST.grid_auto[k] = (ST.grid_auto[k] + 1) % 9;
+	grid_auto_look();
+	save(DASH_SETTINGS_SAVE);
+}
 static void grid_mode_tap(lv_event_t *e)
 {
 	(void)e;
@@ -4402,6 +4417,16 @@ static void settings_build(void)
 						      : "Full, or a grid of your own widgets: a long press on it edits them"),
 				  "Basic", grid_mode_tap, cw); /* (its widest word: the row's text sized round it) */
 	set_grid_bg_btn = button_row(c, text_block(c, "Widget background", "How light the widgets' cards are over the black"), "30 %", grid_bg_tap, cw);
+	{ /* the grid's page by what the car is doing, turned to as it starts (left to you in between) */
+		static const char *const t[3][2] = {{"Grid page when driving", "Turned to as you shift into D, R or N"},
+						    {"Grid page when parked", "Turned to as you shift into P"},
+						    {"Grid page when charging", "Turned to once energy flows into the battery, parked"}};
+		for (int k = 0; k < 3; k++) set_auto_btn[k] = button_row(c, text_block(c, t[k][0], t[k][1]), "Page 8", grid_auto_tap, cw);
+		for (int k = 0; k < 3; k++) { /* (button_row's tap says no row: each its own) */
+			lv_obj_remove_event_cb(set_auto_btn[k], grid_auto_tap);
+			tappable(set_auto_btn[k], grid_auto_tap, k, PB(4));
+		}
+	}
 	/* the networks, two columns across the page: the status and the saved ones; what is in range (settings_fill_nets) */
 	float nw = w - xp - pad, ncw = (nw - PB(32)) / 2;
 	c = set_page[3];
@@ -4847,6 +4872,7 @@ void dash_ui_show(int v)
 		tz_look();
 		grid_look();
 		grid_bg_look();
+		grid_auto_look();
 		set_text(set_host_l, "Panda: %s:%d", ST.panda_host, ST.panda_port);
 	}
 	if (v == DASH_VIEW_NETWORK) {

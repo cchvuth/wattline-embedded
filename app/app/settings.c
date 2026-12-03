@@ -109,6 +109,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
   memcpy(st->cards, kCards, sizeof kCards);
   st->grid_mode = DASH_GRID_OFF;
   st->grid_bg = 5;
+  st->grid_auto[0] = 1, st->grid_auto[1] = 2, st->grid_auto[2] = 3;   // the default set's pages: driving, parked, charging
   st->split_card = DASH_CARD_ENERGY, st->ring_page = DASH_RING_POWER;   // its split's card (the battery's), the power ring
   snprintf(st->tz, sizeof st->tz, "%s", cf->tz);
   snprintf(st->tz_conf, sizeof st->tz_conf, "%s", cf->tz);
@@ -146,6 +147,11 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
         else if (!strcmp(k, "grid_mode")) st->grid_mode = v == DASH_GRID_ALWAYS ? v : DASH_GRID_OFF;   // (the grid a layout of its own: the old Bluetooth-only mode is off)
         else if (!strcmp(k, "grid")) { if (strlen(val) < sizeof st->grid) strcpy(st->grid, val); }
         else if (!strcmp(k, "grid_bg")) st->grid_bg = v < 0 ? 0 : v > 30 ? 30 : v;
+        else if (!strcmp(k, "grid_auto")) {   // "1,2,3": each 0 (none) to 8
+          int a[3];
+          if (sscanf(val, "%d,%d,%d", &a[0], &a[1], &a[2]) == 3)
+            for (int j = 0; j < 3; j++) st->grid_auto[j] = a[j] < 0 || a[j] > 8 ? 0 : a[j];
+        }
         else if (!strcmp(k, "trip")) { if (strlen(val) < sizeof st->trip) strcpy(st->trip, val); }
         else if (!strcmp(k, "cards")) {   // four, left to right
           int c[4];
@@ -270,9 +276,11 @@ int settings_save(dash_settings_t *st) {
       size_t k = strlen(text);
       snprintf(text + k, sizeof text - k, "slot%d = %s\n", i, now.slots[i]);
     }
-  if (now.grid_mode != DASH_GRID_OFF || now.grid[0] || now.grid_bg != 5) {   // the Bluetooth grid's, once changed
+  bool auto_was = now.grid_auto[0] == 1 && now.grid_auto[1] == 2 && now.grid_auto[2] == 3;
+  if (now.grid_mode != DASH_GRID_OFF || now.grid[0] || now.grid_bg != 5 || !auto_was) {   // the Bluetooth grid's, once changed
     size_t k = strlen(text);
-    snprintf(text + k, sizeof text - k, "grid_mode = %d\ngrid_bg = %d\n", now.grid_mode, now.grid_bg);
+    snprintf(text + k, sizeof text - k, "grid_mode = %d\ngrid_bg = %d\ngrid_auto = %d,%d,%d\n", now.grid_mode, now.grid_bg,
+             now.grid_auto[0], now.grid_auto[1], now.grid_auto[2]);
     if (now.grid[0] && !strchr(now.grid, '\n')) k = strlen(text), snprintf(text + k, sizeof text - k, "grid = %s\n", now.grid);
   }
   if (now.trip[0] && !strchr(now.trip, '\n')) {   // the grid's trips' counts

@@ -58,3 +58,12 @@ extern const uint8_t bt_stat_fields[BS_COUNT][5];
 int bt_stat_find(const char *key);
 // A BU_WORD stat's word for its value ("D", "AUTOPILOT"), "" none.
 const char *bt_stat_word(int stat, float v);
+
+// What the car is doing, from Bluetooth alone (the grid's page automation): driving (D, R or N), parked (P), charging
+// (P with energy going into the pack, over 1 kW). A situation counts once it has held 2 s (charging 10 s); only a change
+// of it is said, so the pages are left to the driver in between.
+enum { BT_SIT_DRIVE, BT_SIT_PARK, BT_SIT_CHARGE, BT_SITS };
+typedef struct { int cand, settled; int64_t cand_at; } bt_sit_t;   // zeroed: {-1, -1} by bt_sit_init
+void bt_sit_init(bt_sit_t *t);
+// [gs] the stats (BS_COUNT); [live] the car's data fresh. The situation just settled (BT_SIT_*), or -1.
+int bt_situation(bt_sit_t *t, const float *gs, bool live, int64_t now);

@@ -91,3 +91,12 @@ phone's picture goes, not a button:
 1. The screens (T113 and F133), with screenshot tests.
 2. The specials (trip, media) and the auto mode.
 3. The phone app, last.
+
+## Page automation
+
+Settings, Display: **Grid page when driving / parked / charging**, each Off or a page (1-8; 1, 2 and 3 at first, the
+default set's). The grid turns to that page as the car starts doing it, from Bluetooth alone (`bt_situation`,
+core/bt_stats.c; the phone app's `GridSituation`): driving is D, R or N, parked is P, charging is P with energy going
+into the pack (battery power under -1 kW). A situation counts once it has held 2 s (charging 10 s), and only a change
+of it turns the page: in between the pages are yours. Never while editing or under a finger; a page the layout does
+not have is left alone. The gear and the pack's voltage and current are always subscribed, so it costs no fields.

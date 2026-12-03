@@ -2501,6 +2501,16 @@ static void grid_set(const dash_state_t *s)
 	}
 	if (grid_edit && lv_tick_elaps(edit_touch_at) > 60000) grid_edit = false, grid_toolbar(false); /* left on: it ends */
 	grid_rebuild();
+	{ /* the page for what the car is doing (Settings: Page when driving, parked, charging), as it starts doing it; left
+	   * to the driver in between, and never under a finger or while editing */
+		static bt_sit_t sit;
+		static bool sit_ready;
+		if (!sit_ready) bt_sit_init(&sit), sit_ready = true;
+		int now_sit = bt_situation(&sit, s->gs, s->live, lv_tick_get());
+		int pg = now_sit >= 0 ? ST.grid_auto[now_sit] : 0;
+		if (pg >= 1 && pg <= grid_pages && pg - 1 != grid_at && !grid_edit && drag_i < 0 && resize_i < 0)
+			grid_show_page(pg - 1);
+	}
 	if (grid_undo_l) text_color(grid_undo_l, grid_can_undo ? M3_ON_SURFACE : W38);
 	for (int i = 0; i < gw_n && grid_built[0]; i++) /* (a layout committed, not built yet: its list over the old cards) */
 		if (gv[i].card) gw_set(i, s);

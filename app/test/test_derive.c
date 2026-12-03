@@ -1022,6 +1022,32 @@ int main(void) {
   test_sparse();
   test_subscribe_list();
   test_link();
+  {   // the grid's page automation: a situation once it has held (2 s; charging 10 s), said once
+    float gs[BS_COUNT];
+    for (int k = 0; k < BS_COUNT; k++) gs[k] = NAN;
+    bt_sit_t t;
+    bt_sit_init(&t);
+    CHECK(bt_situation(&t, gs, true, 0) == -1);                   // no gear: nothing
+    gs[BS_GEAR] = 'P', gs[BS_POWER] = 0.3f;
+    CHECK(bt_situation(&t, gs, true, 1000) == -1 && bt_situation(&t, gs, true, 2999) == -1);
+    CHECK(bt_situation(&t, gs, true, 3000) == BT_SIT_PARK);       // parked, held 2 s
+    CHECK(bt_situation(&t, gs, true, 9000) == -1);                // said once
+    gs[BS_GEAR] = 'D';
+    CHECK(bt_situation(&t, gs, true, 10000) == -1);
+    gs[BS_GEAR] = 'P';                                            // back to P within 2 s: no drive said
+    CHECK(bt_situation(&t, gs, true, 11000) == -1 && bt_situation(&t, gs, true, 14000) == -1);
+    gs[BS_GEAR] = 'R';
+    bt_situation(&t, gs, true, 15000);
+    CHECK(bt_situation(&t, gs, true, 17000) == BT_SIT_DRIVE);     // R counts as driving
+    gs[BS_GEAR] = 'P', gs[BS_POWER] = -7.2f;                      // plugged in: energy into the pack
+    bt_situation(&t, gs, true, 20000);
+    CHECK(bt_situation(&t, gs, true, 25000) == -1);               // (not yet: 10 s)
+    CHECK(bt_situation(&t, gs, true, 30000) == BT_SIT_CHARGE);
+    CHECK(bt_situation(&t, gs, false, 40000) == -1);              // the data gone: nothing
+    gs[BS_POWER] = 0;                                             // done charging
+    bt_situation(&t, gs, true, 50000);
+    CHECK(bt_situation(&t, gs, true, 52000) == BT_SIT_PARK);
+  }
   printf("test_derive: %d/%d checks pass\n", pass, pass + fail);
   return fail != 0;
 }

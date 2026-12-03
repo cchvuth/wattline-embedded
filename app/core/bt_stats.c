@@ -154,3 +154,18 @@ const char *bt_stat_word(int stat, float v) {
   default: return "";
   }
 }
+
+void bt_sit_init(bt_sit_t *t) { t->cand = t->settled = -1, t->cand_at = 0; }
+
+int bt_situation(bt_sit_t *t, const float *gs, bool live, int64_t now) {
+  float g = gs[BS_GEAR], pw = gs[BS_POWER];
+  int raw = -1;   // not known now (no data, the gear between): nothing settles, nothing is lost
+  if (live && !isnan(g)) {
+    char c = (char)g;
+    if (c == 'P') raw = !isnan(pw) && pw < -1 ? BT_SIT_CHARGE : BT_SIT_PARK;
+    else if (c == 'D' || c == 'R' || c == 'N') raw = BT_SIT_DRIVE;
+  }
+  if (raw != t->cand) t->cand = raw, t->cand_at = now;
+  if (t->cand < 0 || t->cand == t->settled || now - t->cand_at < (t->cand == BT_SIT_CHARGE ? 10000 : 2000)) return -1;
+  return t->settled = t->cand;
+}

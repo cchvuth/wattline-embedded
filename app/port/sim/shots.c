@@ -839,6 +839,34 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "grid-default-4", &s, -1);
 		bad |= expect(find_shown_label(dash_ui_grid(), "CABIN") != NULL, "the default set's fourth page: comfort");
 		for (int k = 0; k < 3; k++) clock_ms += 800, swipe(W / 4, H / 2, W * 3 / 4, H / 2);
+		{ /* the page for what the car is doing: D (driving, page 1), P (parked, page 2), energy into the pack (charging,
+		   * page 3), each once it has held; the stats as they were after */
+			float g0 = s.gs[BS_GEAR], p0 = s.gs[BS_POWER];
+			bool l0 = s.live;
+			st.grid_auto[0] = 1, st.grid_auto[1] = 2, st.grid_auto[2] = 3; /* (the settings' defaults: settings_load's) */
+			dash_ui_settings(&st);
+			s.live = true;
+			s.gs[BS_GEAR] = 'P', s.gs[BS_POWER] = 0.5f;
+			bad |= shot(d, out, "grid-auto-p0", &s, -1);
+			clock_ms += 2500;
+			bad |= shot(d, out, "grid-auto-park", &s, -1);
+			bad |= expect(shown_with(dash_ui_grid(), &ic_a_trunk) != NULL, "page automation: parked, page 2");
+			s.gs[BS_GEAR] = 'D';
+			bad |= shot(d, out, "grid-auto-d0", &s, -1);
+			clock_ms += 2500;
+			bad |= shot(d, out, "grid-auto-drive", &s, -1);
+			bad |= expect(find_shown_label(dash_ui_grid(), "km/h") != NULL, "page automation: driving, page 1");
+			s.gs[BS_GEAR] = 'P', s.gs[BS_POWER] = -7.2f;
+			bad |= shot(d, out, "grid-auto-c0", &s, -1);
+			clock_ms += 2500;
+			bad |= shot(d, out, "grid-auto-c1", &s, -1);
+			bad |= expect(find_shown_label(dash_ui_grid(), "km/h") != NULL, "page automation: charging not yet (10 s)");
+			clock_ms += 10500;
+			bad |= shot(d, out, "grid-auto-charge", &s, -1);
+			bad |= expect(find_shown_label(dash_ui_grid(), "BATTERY HEATING") != NULL, "page automation: charging, page 3");
+			s.gs[BS_GEAR] = g0, s.gs[BS_POWER] = p0, s.live = l0;
+			for (int k = 0; k < 3; k++) clock_ms += 800, swipe(W / 4, H / 2, W * 3 / 4, H / 2);
+		}
 		{ /* the buttons lit as the car is: the trunk open, the driver's seat heater on, locked, recirculation off (Fresh
 		   * lit), the follow distance at 3, a massage running, the press out on Frunk (its edge) */
 			dash_state_t b = s;
