@@ -366,6 +366,11 @@ int main(int argc, char **argv)
 		snprintf(s.wifi_line, sizeof s.wifi_line, "WiFi: live, 48 speed frames/s, 612 frames/s in all, from 192.168.4.1:1338");
 		snprintf(s.bt_line, sizeof s.bt_line, "Bluetooth: connected. Car data: subscribed to the route and recirculation only, "
 			 "1284 pushes. Car link: connected to the car, Tesla API ready.");
+		st.car_outline = true, dash_ui_settings(&st); /* Car as an outline: the owner's drawing, the seats over it */
+		bad |= shot(d, out, "car-outline", &s, DASH_VIEW_DASH);
+		dash_ui_settings_tab(DASH_SET_CAR);
+		bad |= shot(d, out, "touch-settings-car-outline", &s, DASH_VIEW_SETTINGS);
+		st.car_outline = false, dash_ui_settings(&st);
 		dash_ui_settings_tab(DASH_SET_COMMANDER); /* the Commander's page: the steps, the wheel */
 		bad |= shot(d, out, "touch-settings", &s, DASH_VIEW_SETTINGS);
 		char marker[600]; /* an AA session up: the split stays (without the marker the UI goes back to the dash) */

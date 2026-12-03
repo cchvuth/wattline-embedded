@@ -458,6 +458,7 @@ static struct {
 	float x, y, w, h;  /* the car picture on screen */
 	float ox, oy;      /* the picture in the group, which reaches past it for the beams and glows */
 	int car_type;
+	bool outline; /* built as the outline (ST.car_outline then) */
 } cab;
 
 /* the route column */
@@ -1847,7 +1848,7 @@ static void cabin_build(int type)
 	const ui_car_pics_t *p = &ui_car_pics[type];
 	lv_obj_clean(cab.grp);
 	memset(cab.seat, 0, sizeof cab.seat);
-	cab.car_type = type;
+	cab.car_type = type, cab.outline = ST.car_outline;
 	cab.w = p->car->header.w, cab.h = p->car->header.h;
 	/* LVGL clips children to their parent: the group spans every layer */
 	float x0 = 0, y0 = 0, x1 = cab.w, y1 = cab.h;
@@ -1865,9 +1866,12 @@ static void cabin_build(int type)
 	for (int i = 0; i <= L_FRONT_GLOW; i++) cab.light[i] = layer_img(&p->light[i]);
 	cab.car = lv_image_create(cab.grp);
 	lv_obj_remove_style_all(cab.car);
-	img_src(cab.car, p->car);
+	img_src(cab.car, cab.outline ? p->car_outline : p->car);
 	lv_obj_set_pos(cab.car, ri(cab.ox), ri(cab.oy));
-	for (int i = 0; i < DS_SEAT_COUNT; i++) cab.seat[i] = layer_img(&p->seat_green[i]);
+	for (int i = 0; i < DS_SEAT_COUNT; i++) {
+		cab.seat[i] = layer_img(&p->seat_green[i]);
+		if (cab.seat[i] && cab.outline) lv_obj_set_style_image_opa(cab.seat[i], 140, 0); /* lighter: lines round them, not a picture */
+	}
 	cab.drl_glow = layer_img(&p->drl_glow);
 	cab.drl = layer_img(&p->drl);
 	for (int i = L_FRONT_DRL; i <= L_TURN_R; i++) cab.light[i] = layer_img(&p->light[i]);
@@ -1889,7 +1893,7 @@ static void cabin_build(int type)
 static void set_cabin(const dash_state_t *s, float cx, float top)
 {
 	int type = s->car;
-	if (type != cab.car_type) cabin_build(type);
+	if (type != cab.car_type || ST.car_outline != cab.outline) cabin_build(type);
 	const ui_car_pics_t *p = &ui_car_pics[type];
 	show(cab.grp, true);
 	/* The cabin's box: 4 dp frame + 4 dp above, 4 dp frame + 6 dp below, the picture 6 dp in each side; fitted to the
@@ -2795,7 +2799,7 @@ static char shown_nearby[DASH_NEARBY][33];     /* the Nearby rows as drawn (a ta
 static lv_obj_t *tip, *snack, *snack_wheel, *snack_text;
 static lv_obj_t *project, *project_video, *pj_hint, *pj_gear, *pj_bar, *pj_bar_fill, *pj_soc, *pj_cold, *pj_range,
 	*pj_belt, *pj_grip, *pj_info, *pj_exit;
-static lv_obj_t *panel, *panel_msg, *settings, *set_dlg, *set_status, *set_step, *set_wheel, *set_sw[14], *set_car_btn[6], *set_slider, *set_bl_note, *set_offset, *set_offset_note, *net_list, *near_list, *net_edit, *net_ta[2],
+static lv_obj_t *panel, *panel_msg, *settings, *set_dlg, *set_status, *set_step, *set_wheel, *set_sw[15], *set_car_btn[6], *set_slider, *set_bl_note, *set_offset, *set_offset_note, *net_list, *near_list, *net_edit, *net_ta[2],
 	*net_kb, *net_err, *set_bt_line, *set_wifi_line, *set_net_line, *set_car_ask, *set_tz_btn, *set_host_l, *set_grid_btn, *set_grid_bg_btn;
 enum { HOST_SLOT = -2 }; /* edit_slot: the editor holds the Panda's address, not a network */
 static lv_timer_t *tip_timer;
@@ -3864,6 +3868,7 @@ static void switch_changed(lv_event_t *e)
 	else if (i == 11) ST.unit_psi = on;
 	else if (i == 12) ST.show_fps = on, fps_show();
 	else if (i == 13) ST.save_logs = on;
+	else if (i == 14) ST.car_outline = on;
 	else ST.follow_car = on, slider_look();
 	save(DASH_SETTINGS_SAVE);
 }
@@ -4369,6 +4374,7 @@ static void settings_build(void)
 	lv_obj_t *cnote = label(c, FS(REGULAR, 12, UI_S_PANEL), W54);
 	lv_obj_set_width(cnote, ri(w - xp - pad));
 	lv_label_set_text(cnote, "The car's picture, its seats and belts, and a rear-motor car's ring (the pedals on the right) follow it.");
+	switch_row(c, "Car as an outline", 14, w - xp - pad); /* its picture's outline, in the accent */
 	/* the display: the screen's brightness (reached for most, and at night: the first tab) */
 	c = set_page[DASH_SET_DISPLAY];
 	switch_row(c, "Follow car screen brightness", 3, cw);
@@ -4857,6 +4863,7 @@ void dash_ui_show(int v)
 		lv_obj_set_state(set_sw[8], LV_STATE_CHECKED, ST.aa_low_res);
 		lv_obj_set_state(set_sw[12], LV_STATE_CHECKED, ST.show_fps);
 		lv_obj_set_state(set_sw[13], LV_STATE_CHECKED, ST.save_logs);
+		lv_obj_set_state(set_sw[14], LV_STATE_CHECKED, ST.car_outline);
 		/* the units as shown now, until switched (panda.dart's toggles) */
 		units_sw(&S);
 		forget_reset(&fg_cmdr, true), forget_reset(&fg_aa, true), forget_reset(&fg_restart, true);

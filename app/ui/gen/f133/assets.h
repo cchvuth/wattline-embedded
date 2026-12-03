@@ -251,7 +251,7 @@ extern const lv_image_dsc_t ic_wifi_off_l;
 extern const lv_image_dsc_t ic_wifi_s;
 typedef struct { const lv_image_dsc_t *img; int16_t x, y; } ui_layer_t; /* x, y: from the car picture's top left */
 typedef struct {
-  const lv_image_dsc_t *car;
+  const lv_image_dsc_t *car, *car_outline; /* the picture; its outline (the Car as an outline setting) */
   ui_layer_t drl, drl_glow;
   ui_layer_t seat_green[7], seat_red[7]; /* D P 2L 2C 2R 3L 3R */
   ui_layer_t light[12]; /* cone_low cone_high rear_glow rear_glow_brake front_glow front_drl front_low front_high rear_line rear_line_brake turn_l turn_r */
@@ -288,6 +288,7 @@ extern const lv_image_dsc_t lt_three_turn_l;
 extern const lv_image_dsc_t lt_three_turn_r;
 extern const lv_image_dsc_t img_wheel;
 extern const lv_image_dsc_t car_y7;
+extern const lv_image_dsc_t car_y7_outline;
 extern const lv_image_dsc_t car_y7_drl;
 extern const lv_image_dsc_t car_y7_drl_glow;
 extern const lv_image_dsc_t car_y7_seat_D_green;
@@ -305,6 +306,7 @@ extern const lv_image_dsc_t car_y7_seat_3L_red;
 extern const lv_image_dsc_t car_y7_seat_3R_green;
 extern const lv_image_dsc_t car_y7_seat_3R_red;
 extern const lv_image_dsc_t car_y5;
+extern const lv_image_dsc_t car_y5_outline;
 extern const lv_image_dsc_t car_y5_drl;
 extern const lv_image_dsc_t car_y5_drl_glow;
 extern const lv_image_dsc_t car_y5_seat_D_green;
@@ -318,6 +320,7 @@ extern const lv_image_dsc_t car_y5_seat_2C_red;
 extern const lv_image_dsc_t car_y5_seat_2R_green;
 extern const lv_image_dsc_t car_y5_seat_2R_red;
 extern const lv_image_dsc_t car_yl;
+extern const lv_image_dsc_t car_yl_outline;
 extern const lv_image_dsc_t car_yl_drl;
 extern const lv_image_dsc_t car_yl_drl_glow;
 extern const lv_image_dsc_t car_yl_seat_D_green;
@@ -333,6 +336,7 @@ extern const lv_image_dsc_t car_yl_seat_3L_red;
 extern const lv_image_dsc_t car_yl_seat_3R_green;
 extern const lv_image_dsc_t car_yl_seat_3R_red;
 extern const lv_image_dsc_t car_three;
+extern const lv_image_dsc_t car_three_outline;
 extern const lv_image_dsc_t car_three_seat_D_green;
 extern const lv_image_dsc_t car_three_seat_D_red;
 extern const lv_image_dsc_t car_three_seat_P_green;

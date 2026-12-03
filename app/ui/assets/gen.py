@@ -57,7 +57,7 @@ ELEMENTS = ['cone_low', 'cone_high', 'rear_glow', 'rear_glow_brake', 'front_glow
             'front_high', 'rear_line', 'rear_line_brake', 'turn_l', 'turn_r']
 SEATS = ['D', 'P', '2L', '2C', '2R', '3L', '3R']
 h_out.append('typedef struct { const lv_image_dsc_t *img; int16_t x, y; } ui_layer_t; /* x, y: from the car picture\'s top left */\n'
-             'typedef struct {\n  const lv_image_dsc_t *car;\n  ui_layer_t drl, drl_glow;\n'
+             'typedef struct {\n  const lv_image_dsc_t *car, *car_outline; /* the picture; its outline (the Car as an outline setting) */\n  ui_layer_t drl, drl_glow;\n'
              f'  ui_layer_t seat_green[{len(SEATS)}], seat_red[{len(SEATS)}]; /* {" ".join(SEATS)} */\n'
              f'  ui_layer_t light[{len(ELEMENTS)}]; /* {" ".join(ELEMENTS)} */\n'
              '  float rows[3], axles[2], tyre_l, tyre_r, tyre_w, pill_l, pill_w, centre, path_from[2];\n} ui_car_pics_t;\n'
@@ -88,6 +88,7 @@ for name, d, key, seats in CARS:
         return Image.open(p).convert('RGBA').resize(size, Image.LANCZOS) if os.path.exists(p) else None
 
     emit(f'car_{name}', load('car.png'))
+    emit(f'car_{name}_outline', load('car_outline.png'))   # (the phone app's tools/trace_cars.py)
     lay = {}
     for f in ('drl', 'drl_glow'):
         im = load(f + '.png')
@@ -103,10 +104,10 @@ for name, d, key, seats in CARS:
 
     def ref(t):
         return '{%s, %d, %d}' % t if t else '{0}'
-    tables.append('  {.car = &car_%s, .drl = %s, .drl_glow = %s,\n   .seat_green = {%s},\n   .seat_red = {%s},\n   .light = {%s},\n'
+    tables.append('  {.car = &car_%s, .car_outline = &car_%s_outline, .drl = %s, .drl_glow = %s,\n   .seat_green = {%s},\n   .seat_red = {%s},\n   .light = {%s},\n'
                   '   .rows = {%s}, .axles = {%s}, .tyre_l = %gf, .tyre_r = %gf, .tyre_w = %gf, .pill_l = %gf, .pill_w = %gf,\n'
                   '   .centre = %gf, .path_from = {%gf, %gf}}' % (
-                      name, ref(lay.get('drl')), ref(lay.get('drl_glow')),
+                      name, name, ref(lay.get('drl')), ref(lay.get('drl_glow')),
                       ', '.join(ref(lay.get((s, 'green'))) for s in SEATS),
                       ', '.join(ref(lay.get((s, 'red'))) for s in SEATS),
                       ', '.join(ref(lights.get((key, e))) for e in ELEMENTS),
