@@ -725,7 +725,16 @@ static void gw_build(int i)
 		/* its icon alone (the name is the car panel's and the picker's: here it never fits, nor loops): in the middle of
 		 * what is over its state, or over its choices */
 		bool st = gv[i].rule >= 0 && !(act_multi(gv[i].rule) && opts && a->n <= 4);
-		float bot = opts ? p * 1.6f + bh : st ? p * 1.1f + GG.ch * 0.14f : p, top = st || opts ? p : bot;
+		float word = act_multi(gv[i].rule) ? GG.ch * 0.24f : GG.ch * 0.14f; /* (a word under it takes more than a dash) */
+		float bot = opts ? p * 1.6f + bh : st ? p * 1.1f + word : p, top = st || opts ? p : bot;
+		const char *tag = car_act_tag[g->arg[0]];
+		if (tag[0]) { /* its tag over it, where others share its icon (a side, a level): small, the icon under it */
+			gv[i].t[1] = gcap_in(label(c, gf_min(MEDIUM, 0.13f, 13), W70), W - p, true);
+			lv_label_set_text(gv[i].t[1], tag);
+			align(gv[i].t[1], LV_ALIGN_TOP_MID, 0, ri(p * 0.8f));
+			top = p * 0.8f + lv_font_get_line_height(lv_obj_get_style_text_font(gv[i].t[1], 0)) + p * 0.2f;
+			if (!st && !opts) bot = p;
+		}
 		float d = act_icon_d(z, H - top - bot);
 		align(icon_px(c, car_act_icon[g->arg[0]], WHITE, d), LV_ALIGN_TOP_MID, 0, ri(top + (H - top - bot - d) / 2));
 		if (gv[i].rule >= 0 && !(act_multi(gv[i].rule) && gv[i].t[2] && a->n <= 4)) { /* its state under its icon: a dash (on / off), or a
