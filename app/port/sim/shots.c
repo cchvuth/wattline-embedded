@@ -366,6 +366,7 @@ int main(int argc, char **argv)
 		snprintf(s.wifi_line, sizeof s.wifi_line, "WiFi: live, 48 speed frames/s, 612 frames/s in all, from 192.168.4.1:1338");
 		snprintf(s.bt_line, sizeof s.bt_line, "Bluetooth: connected. Car data: subscribed to the route and recirculation only, "
 			 "1284 pushes. Car link: connected to the car, Tesla API ready.");
+		dash_ui_settings_tab(DASH_SET_COMMANDER); /* the Commander's page: the steps, the wheel */
 		bad |= shot(d, out, "touch-settings", &s, DASH_VIEW_SETTINGS);
 		char marker[600]; /* an AA session up: the split stays (without the marker the UI goes back to the dash) */
 		snprintf(marker, sizeof marker, "%s/.dash-project", out);
@@ -396,7 +397,7 @@ int main(int argc, char **argv)
 		s.bt = BT_APPROVING; /* the approval's step in the split: on the dash's side, off the picture */
 		bad |= shot(d, out, "project-approval", &s, DASH_VIEW_PROJECT);
 		if (!DASH_PHONE_LAYOUT) { /* the strip's one line again after the long form elsewhere (its label ends in dots only there) */
-			dash_ui_settings_tab(1), dash_ui_show(DASH_VIEW_SETTINGS), dash_ui_set(&s);
+			dash_ui_settings_tab(DASH_SET_CAR), dash_ui_show(DASH_VIEW_SETTINGS), dash_ui_set(&s);
 			dash_ui_show(DASH_VIEW_PROJECT), dash_ui_set(&s);
 			if (!find_ui_label("Double-press the right scroll wheel"))
 				bad |= 1, printf("  FAIL the strip's approval step again after the settings' long one\n");
@@ -415,15 +416,17 @@ int main(int argc, char **argv)
 		}
 		remove(marker);
 		dash_ui_set(&s); /* back to the dash */
-		static const char *const tabs[] = {"touch-settings-car", "touch-settings-display", "touch-settings-network",
-						   "touch-settings-advanced"};
-		for (int t = 1; t <= 4; t++) {
+		static const char *const tabs[DASH_SET_TABS] = {"touch-settings-display", "touch-settings-layout", "touch-settings-units",
+							     "touch-settings-car", "touch-settings-commander", "touch-settings-network",
+							     "touch-settings-aa", "touch-settings-system"};
+		for (int t = 0; t < DASH_SET_TABS; t++) {
 			dash_ui_settings_tab(t);
-			bad |= shot(d, out, tabs[t - 1], &s, DASH_VIEW_SETTINGS);
+			bad |= shot(d, out, tabs[t], &s, DASH_VIEW_SETTINGS);
 		}
 		/* the long pages scrolled to their ends (the bar shows where) */
 		static const struct { int tab; const char *last, *name; } ends[] = {
-			{2, "Time zone", "touch-settings-display-end"}, {4, "Restart the screen", "touch-settings-advanced-end"}};
+			{DASH_SET_LAYOUT, "Grid page when charging", "touch-settings-layout-end"},
+			{DASH_SET_SYSTEM, "Show frames per second", "touch-settings-system-end"}};
 		for (int k = 0; k < 2; k++) {
 			dash_ui_settings_tab(ends[k].tab);
 			lv_obj_t *l = find_ui_label(ends[k].last);
@@ -431,10 +434,10 @@ int main(int argc, char **argv)
 			do l = lv_obj_get_parent(l); while (l && !lv_obj_is_scrollable(l)); /* its page (a label is "scrollable" too) */
 			if (l) lv_obj_update_layout(l), lv_obj_scroll_by_bounded(l, 0, -100000, LV_ANIM_OFF); /* to the very end */
 			bad |= shot(d, out, ends[k].name, &s, DASH_VIEW_SETTINGS);
-			dash_ui_settings_tab(0); /* another tab: back at the top next time */
+			dash_ui_settings_tab(DASH_SET_COMMANDER); /* another tab: back at the top next time */
 		}
 		static const struct { int tab; const char *label, *name; } rows[] = {   /* a group's title (unique) at its page's top */
-			{4, "Android Auto", "touch-settings-advanced-aa"}, {2, "Dash", "touch-settings-display-dash"}};
+			{DASH_SET_SYSTEM, "Developer", "touch-settings-system-dev"}, {DASH_SET_LAYOUT, "Grid pages", "touch-settings-layout-grid"}};
 		for (int k = 0; k < (int)(sizeof rows / sizeof rows[0]); k++) {
 			dash_ui_settings_tab(rows[k].tab);
 			lv_obj_t *l = find_ui_label(rows[k].label);
@@ -445,9 +448,9 @@ int main(int argc, char **argv)
 				if (pg) lv_obj_update_layout(pg), lv_obj_scroll_to_y(pg, lv_obj_get_y(l), LV_ANIM_OFF); /* the group whole */
 			}
 			bad |= shot(d, out, rows[k].name, &s, DASH_VIEW_SETTINGS);
-			dash_ui_settings_tab(0); /* another tab: back at the top next time */
+			dash_ui_settings_tab(DASH_SET_COMMANDER); /* another tab: back at the top next time */
 		}
-		dash_ui_settings_tab(0);
+		dash_ui_settings_tab(DASH_SET_COMMANDER);
 		s.bt = BT_APPROVING; /* the approval's turn: the step said, the wheel lit */
 		bad |= shot(d, out, "touch-settings-approving", &s, DASH_VIEW_SETTINGS);
 		s.bt = BT_IDLE;
@@ -455,18 +458,18 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "touch-settings-unlinked", &s, DASH_VIEW_SETTINGS);
 		s.wifi = WIFI_SCANNING; /* the join, with the wrong-passphrase hint */
 		snprintf(s.wifi_line, sizeof s.wifi_line, "WiFi: wrong password? the network keeps refusing the passphrase");
-		dash_ui_settings_tab(3);
+		dash_ui_settings_tab(DASH_SET_NETWORK);
 		bad |= shot(d, out, "touch-settings-network-join", &s, DASH_VIEW_SETTINGS);
-		dash_ui_settings_tab(0);
+		dash_ui_settings_tab(DASH_SET_COMMANDER);
 		s.bt = BT_LEAN;
 		bad |= shot(d, out, "touch-network", &s, DASH_VIEW_NETWORK);
 		dash_ui_show(DASH_VIEW_SETTINGS); /* the Panda's address: the same editor, one field */
-		dash_ui_settings_tab(4);
-		bad |= shot(d, out, "touch-settings-advanced-host", &s, DASH_VIEW_SETTINGS);
+		dash_ui_settings_tab(DASH_SET_COMMANDER);
+		bad |= shot(d, out, "touch-settings-commander-host", &s, DASH_VIEW_SETTINGS);
 		if (!tap_label(lv_screen_active(), "Panda host")) tap_label(lv_layer_top(), "Panda host");
 		bad |= shot(d, out, "touch-network-host", &s, -1);
 		dash_ui_show(DASH_VIEW_SETTINGS);
-		dash_ui_settings_tab(0);
+		dash_ui_settings_tab(DASH_SET_COMMANDER);
 		scenes[6].fill(&s); /* pairing: a dummy window */
 		s.pair_open = true, s.pair_secs = 287;
 		snprintf(s.pair_url, sizeof s.pair_url, "http://192.168.1.50:8022/pair?code=482913");
@@ -559,11 +562,11 @@ int main(int argc, char **argv)
 		snprintf(s.nearby[1], sizeof s.nearby[1], "%s", "Café Nördlingen Gäste");
 		snprintf(s.nearby[2], sizeof s.nearby[2], "%s", "x");
 		snprintf(s.net_ssid, sizeof s.net_ssid, "%s", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
-		dash_ui_settings_tab(3);
+		dash_ui_settings_tab(DASH_SET_NETWORK);
 		bad |= shot(d, out, "edge-settings-network-long", &s, DASH_VIEW_SETTINGS);
-		dash_ui_settings_tab(4);
-		bad |= shot(d, out, "edge-settings-advanced-host", &s, DASH_VIEW_SETTINGS);
-		dash_ui_settings_tab(0);
+		dash_ui_settings_tab(DASH_SET_COMMANDER);
+		bad |= shot(d, out, "edge-settings-commander-host", &s, DASH_VIEW_SETTINGS);
+		dash_ui_settings_tab(DASH_SET_COMMANDER);
 		dash_ui_show(DASH_VIEW_DASH);
 	}
 	/* Every link state in its corner, on one sheet (links.png): WiFi state i beside Bluetooth state i (and i + 9). */

@@ -85,7 +85,7 @@ without them):
 The data partition is the card's ext4 one: partition 3, label `DASHDATA2`, on the T113 Dash; partition 2, label
 `WATTDATA`, on the F133 screen. Two ways to get the files there:
 
-- **Over SSH** (on the screen: Wi-Fi icon → Settings → Advanced → Pair a computer):
+- **Over SSH** (on the screen: Wi-Fi icon → Settings → System → Pair a computer):
   ```
   scp aa.crt aa.key root@<screen-ip>:/data/wattline/
   ssh root@<screen-ip> 'chmod 600 /data/wattline/aa.key && reboot'
@@ -141,7 +141,7 @@ The root filesystem is an initramfs: it runs from RAM and is read back from the 
 
 ### Over-the-air updates
 
-Cards burned from v0.3.0 on update themselves from this repo's releases (`dash-update`; Settings → Advanced → Software update, with an automatic option). The factory image on the boot partition is never rewritten: an update is unpacked into a slot on `/data` (`/data/boot/A` or `B`) and starts at the next power-up, on trial. A version that does not run healthy for 30 s within 3 starts is rolled back by U-Boot to the last good one, and automatic updates skip it from then on. The Dash only looks for updates with internet access (never on the car's adapter network), and installs nothing that is not signed with the project's key.
+Cards burned from v0.3.0 on update themselves from this repo's releases (`dash-update`; Settings → System → Software update, with an automatic option). The factory image on the boot partition is never rewritten: an update is unpacked into a slot on `/data` (`/data/boot/A` or `B`) and starts at the next power-up, on trial. A version that does not run healthy for 30 s within 3 starts is rolled back by U-Boot to the last good one, and automatic updates skip it from then on. The Dash only looks for updates with internet access (never on the car's adapter network), and installs nothing that is not signed with the project's key.
 
 To publish an update, build the image, then make the release's update assets and upload everything in the folder to the release:
 

@@ -73,13 +73,13 @@ A screen that ran from its flash with an earlier release starts from the card th
 in. Its flash's `/data` is not read any more, so its settings come from the dash again. New releases do not start
 from the flash, nor update a screen that does.
 
-With **Save logs** on (Settings, Advanced) each start's logs go to `/data/log/<start>/` (the 30 latest kept); off,
+With **Save logs** on (Settings, System) each start's logs go to `/data/log/<start>/` (the 30 latest kept); off,
 the default, the screen keeps no logs at all, on the card or in RAM (each log a link to `/dev/null`: `nolog`), from
 the next start.
 
 ## Over-the-air updates
 
-The screen updates itself from this repository's releases: the dash's **Settings → Advanced → Software update**, or
+The screen updates itself from this repository's releases: the dash's **Settings → System → Software update**, or
 on its own with **Automatic updates** (internet only, never on the car's Wi-Fi: while the car's adapter is in range
 the screen stays on its network, so updates happen where it is not, or from Settings after picking another network).
 `dash-update` downloads a release's F133 bundle onto the card, checks its signature (the project's Ed25519 key,

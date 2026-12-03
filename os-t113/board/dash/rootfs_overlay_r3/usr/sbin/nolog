@@ -1,5 +1,5 @@
 #!/bin/sh
-# nolog DIR: logs off (Settings, Advanced, "Save logs", the default): DIR becomes a read-only folder whose every log
+# nolog DIR: logs off (Settings, System, "Save logs", the default): DIR becomes a read-only folder whose every log
 # name is a link to /dev/null, so the scripts and programs that write their logs there write nothing, to the card or
 # to RAM. A name not listed cannot be made there: every log the screens' scripts write is listed (checked by
 # os-f133/test/test_nolog.sh). The T113's and the F133's copies are the same file.

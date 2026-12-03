@@ -4169,13 +4169,13 @@ static void nearby_row(lv_obj_t *parent, int k, float w, bool room)
 	align(l, LV_ALIGN_LEFT_MID, ri(PB(18) + PB(12)), 0);
 	if (room) { pressed_look(r, 0x1FFFFFFF); tappable(r, nearby_pick, k, PB(2)); }
 }
-#define SET_TABS 5
+#define SET_TABS DASH_SET_TABS
 static lv_obj_t *set_tab_btn[SET_TABS], *set_page[SET_TABS];
 static void settings_fill_nets(void)
 {
 	float w = lv_obj_get_style_width(net_list, 0);
 	net_delete_reset(true);
-	lv_obj_invalidate(set_page[3]); /* its scroll bar: longer when the content shrinks, outside the rows' areas */
+	lv_obj_invalidate(set_page[DASH_SET_NETWORK]); /* its scroll bar: longer when the content shrinks, outside the rows' areas */
 	lv_obj_clean(net_list);
 	set_wifi_line = label(net_list, FS(REGULAR, 12, UI_S_PANEL), W70); /* the link's state (main.dart's connection page) */
 	lv_obj_set_width(set_wifi_line, ri(w));
@@ -4221,7 +4221,7 @@ static void tab_tap(lv_event_t *e)
 {
 	int i = (intptr_t)lv_event_get_user_data(e);
 	tab_select(i);
-	if (i == 3) save(DASH_NET_SCAN); /* the Network tab: a fresh Nearby list */
+	if (i == DASH_SET_NETWORK) save(DASH_NET_SCAN); /* a fresh Nearby list */
 }
 void dash_ui_settings_tab(int i) { if (i >= 0 && i < SET_TABS && set_page[0]) tab_select(i); }
 /* The Commander page's wheel at twice its size: worked out once by LVGL's own transform, for the whole image (what it
@@ -4278,9 +4278,14 @@ static void settings_build(void)
 	align(x, LV_ALIGN_TOP_RIGHT, ri(-pad), ri(pad * 0.7f));
 	tappable(x, close_tap, 0, PB(16));
 	/* A rail of categories on the left (M3's navigation rail: the chosen one in a pill), its page on the right */
-	static const char *const names[SET_TABS] = {"Commander", "Car", "Display", "Network", "Advanced"};
-	float cy = pad * 0.7f + PB(24) * 0.8f * 1.17f + PB(14), rail_w = PB(150), tab_h = PB(32);
-	float xp = pad + rail_w + PB(32), cw = fminf(PB(360), w - xp - pad), ph = h - cy - PB(8);
+	static const char *const names[SET_TABS] = {"Display", "Layout", "Units & time", "Car", "Commander", "Network", "Android Auto", "System"};
+	float cy = pad * 0.7f + PB(24) * 0.8f * 1.17f + PB(14), rail_w = PB(150), tab_h = PB(32), ph = h - cy - PB(8);
+	/* as many to a column as the dialog's height holds (the T113's short screen: two columns of four, its width
+	 * spare), the columns filled one after the other */
+	int per = (int)((ph + PB(3)) / (tab_h + PB(3))), cols = per < 1 ? SET_TABS : (SET_TABS + per - 1) / per;
+	int rows = (SET_TABS + cols - 1) / cols;
+	float col_w = cols > 1 ? PB(124) : rail_w, rail = cols * col_w + (cols - 1) * PB(6);
+	float xp = pad + rail + PB(32), cw = fminf(PB(360), w - xp - pad);
 	/* A page's rectangle stays inside the dialog's round corner. LVGL draws a scrolled page in strips and starts each
 	 * at the dialog only if the dialog covers the strip's four corners; the last strip's bottom right one lay in the
 	 * part the round cuts off (the F133's radius: 53 px, the page 11 and 15 px from the edges), so every frame of a
@@ -4291,13 +4296,13 @@ static void settings_build(void)
 	cut = cut < 0 ? 0 : cut > ri(PB(4)) ? ri(PB(4)) : cut; /* (at most the bar's margin: the bar stays inside the page) */
 	for (int i = 0; i < SET_TABS; i++) {
 		lv_obj_t *t = set_tab_btn[i] = box(d);
-		place(t, pad, cy + i * (tab_h + PB(3)), rail_w, tab_h);
+		place(t, pad + (i / rows) * (col_w + PB(6)), cy + (i % rows) * (tab_h + PB(3)), col_w, tab_h);
 		lv_obj_set_style_radius(t, LV_RADIUS_CIRCLE, 0);
 		pressed_look(t, 0x1FFFFFFF);
 		tappable(t, tab_tap, i, PB(3));
 		lv_obj_t *l = label(t, FS(MEDIUM, 14, UI_S_PANEL), M3_ON_SURFACE);
 		lv_label_set_text(l, names[i]);
-		align(l, LV_ALIGN_LEFT_MID, ri(PB(20)), 0);
+		align(l, LV_ALIGN_LEFT_MID, ri(PB(cols > 1 ? 14 : 20)), 0);
 		/* a page longer than the dialog scrolls, its bar shown all the time there is more (in the right margin) */
 		lv_obj_t *pg = set_page[i] = column(d, PB(10));
 		place(pg, xp, cy, w - xp - PB(6) - cut, ph);
@@ -4313,15 +4318,17 @@ static void settings_build(void)
 		lv_obj_set_style_bg_opa(pg, LV_OPA_COVER, LV_PART_SCROLLBAR);
 		lv_obj_set_style_pad_right(pg, ri(PB(4)) - cut, LV_PART_SCROLLBAR);
 	}
-	/* the Commander: the steering wheel to press, and beside it the steps, the current one said as it comes */
-	lv_obj_t *c = set_page[0];
+	/* the Commander: the steering wheel to press, and beside it the steps, the current one said as it comes; under
+	 * them how the screen reaches it (the links' options and the Panda's address) */
+	float pw = w - xp - pad, sw = fminf(PB(460), pw - img_wheel.header.w * 2.0f - PB(28)); /* this page: the dialog's width */
+	lv_obj_t *c = box(set_page[DASH_SET_COMMANDER]);
+	lv_obj_set_size(c, ri(pw), LV_SIZE_CONTENT);
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
 	lv_obj_set_style_pad_column(c, ri(PB(28)), 0);
 	set_wheel = lv_image_create(c);
 	lv_obj_remove_style_all(set_wheel);
 	lv_obj_set_size(set_wheel, ri(img_wheel.header.w * 2.0f), ri(img_wheel.header.h * 2.0f));
 	wheel_2x(set_wheel); /* 135 x 105 at 2: 270 x 210 */
-	float pw = w - xp - pad, sw = fminf(PB(460), pw - img_wheel.header.w * 2.0f - PB(28)); /* this page: the dialog's width */
 	lv_obj_t *steps = column(c, PB(10));
 	lv_obj_set_size(steps, ri(sw), LV_SIZE_CONTENT);
 	set_status = label(steps, FS(MEDIUM, 14, UI_S_PANEL), WHITE);
@@ -4335,8 +4342,17 @@ static void settings_build(void)
 	set_step = label(steps, FS(MEDIUM, 16, UI_S_PANEL), W70);
 	lv_obj_set_width(set_step, ri(sw));
 	lv_label_set_long_mode(set_step, LV_LABEL_LONG_MODE_WRAP);
+	c = set_page[DASH_SET_COMMANDER];
+	cw = pw;
+	lv_obj_set_style_margin_top(group_title(c, "Connection"), ri(PB(14)), 0);
+	switch_note_row(c, "Bluetooth waits for WiFi", "No Bluetooth until the WiFi stream runs, however long", 6, cw);
+	switch_note_row(c, "Sparse polling", "Steadier speed, slower doors and belts", 5, cw);
+	set_host_l = label(c, FS(REGULAR, 14, UI_S_PANEL), M3_ON_SURFACE); /* the Panda's address, its editor beside it */
+	lv_label_set_long_mode(set_host_l, LV_LABEL_LONG_MODE_DOTS);
+	button_row(c, set_host_l, "Panda host", host_tap, cw);
+	lv_obj_set_height(set_host_l, lv_font_get_line_height(lv_obj_get_style_text_font(set_host_l, 0))); /* one line, dots */
 	/* the car: the phone app's six, the chosen one filled (the body, its seats and its drive) */
-	c = set_page[1];
+	c = set_page[DASH_SET_CAR];
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_column(c, ri(PB(10)), 0);
 	set_car_ask = label(c, FS(MEDIUM, 16, UI_S_PANEL), M3_ON_SURFACE); /* the first boot's question (main.dart _askCar) */
@@ -4353,10 +4369,8 @@ static void settings_build(void)
 	lv_obj_t *cnote = label(c, FS(REGULAR, 12, UI_S_PANEL), W54);
 	lv_obj_set_width(cnote, ri(w - xp - pad));
 	lv_label_set_text(cnote, "The car's picture, its seats and belts, and a rear-motor car's ring (the pedals on the right) follow it.");
-	/* the display */
-	c = set_page[2]; /* one column, three groups: the screen's brightness, performance (AA's resolution, the frame counter), the dash's figures and clock */
-	cw = w - xp - pad;
-	group_title(c, "Screen"); /* first: the one reached for most, and at night */
+	/* the display: the screen's brightness (reached for most, and at night: the first tab) */
+	c = set_page[DASH_SET_DISPLAY];
 	switch_row(c, "Follow car screen brightness", 3, cw);
 	lv_obj_t *br = box(c); /* "Brightness", and what it does now */
 	lv_obj_set_size(br, ri(cw), LV_SIZE_CONTENT);
@@ -4396,20 +4410,14 @@ static void settings_build(void)
 	lv_obj_set_adv_hittest(set_offset, true);
 	lv_obj_add_event_cb(set_offset, offset_changed, LV_EVENT_VALUE_CHANGED, NULL);
 	lv_obj_add_event_cb(set_offset, offset_changed, LV_EVENT_RELEASED, NULL);
-	lv_obj_set_style_margin_top(group_title(c, "Performance"), ri(PB(22)), 0); /* (clear of the slider's knob above) */
-	switch_note_row(c, "Android Auto at 480p", "Scaled up to fit: a softer picture, lighter on the WiFi and the phone. From the next connection", 8, cw);
-	switch_row(c, "Show frames per second", 12, cw);
-	lv_obj_set_style_margin_top(group_title(c, "Dash"), ri(PB(14)), 0);
-	switch_row(c, "Show 12 V, other power and cell imbalance", 0, cw);
-	switch_row(c, "Distance and speed in miles (mph)", 9, cw);
-	switch_row(c, "Temperature in °F", 10, cw);
-	switch_row(c, "Tyre pressure in psi", 11, cw);
-	switch_row(c, "24-hour clock", 1, cw); /* the zone's name on a button: a tap, the next */
-	set_tz_btn = button_row(c, text_block(c, "Time zone", "The arrival and charge clocks, summer time included"), "UTC", tz_tap, cw);
+	/* the layout: which dash, how its widgets look, and the grid's pages by what the car is doing */
+	c = set_page[DASH_SET_LAYOUT];
 	set_grid_btn = button_row(c, text_block(c, "Layout", G.phone ? "Full, basic (bigger cards), or a grid of your own widgets: a long press on it edits them"
 						      : "Full, or a grid of your own widgets: a long press on it edits them"),
 				  "Basic", grid_mode_tap, cw); /* (its widest word: the row's text sized round it) */
 	set_grid_bg_btn = button_row(c, text_block(c, "Widget background", "How light the widgets' cards are over the black"), "30 %", grid_bg_tap, cw);
+	switch_row(c, "Show 12 V, other power and cell imbalance", 0, cw);
+	lv_obj_set_style_margin_top(group_title(c, "Grid pages"), ri(PB(14)), 0);
 	{ /* the grid's page by what the car is doing, turned to as it starts (left to you in between) */
 		static const char *const t[3][2] = {{"Grid page when driving", "Turned to as you shift into D, R or N"},
 						    {"Grid page when parked", "Turned to as you shift into P"},
@@ -4420,45 +4428,45 @@ static void settings_build(void)
 			tappable(set_auto_btn[k], grid_auto_tap, k, PB(4));
 		}
 	}
+	/* units and the clock */
+	c = set_page[DASH_SET_UNITS];
+	switch_row(c, "Distance and speed in miles (mph)", 9, cw);
+	switch_row(c, "Temperature in °F", 10, cw);
+	switch_row(c, "Tyre pressure in psi", 11, cw);
+	switch_row(c, "24-hour clock", 1, cw); /* the zone's name on a button: a tap, the next */
+	set_tz_btn = button_row(c, text_block(c, "Time zone", "The arrival and charge clocks, summer time included"), "UTC", tz_tap, cw);
 	/* the networks, two columns across the page: the status and the saved ones; what is in range (settings_fill_nets) */
 	float nw = w - xp - pad, ncw = (nw - PB(32)) / 2;
-	c = set_page[3];
+	c = set_page[DASH_SET_NETWORK];
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
 	lv_obj_set_style_pad_column(c, ri(PB(32)), 0);
 	net_list = column(c, PB(6));
 	lv_obj_set_size(net_list, ri(ncw), LV_SIZE_CONTENT); /* as tall as its rows: a box's default height clips them */
 	near_list = column(c, PB(6));
 	lv_obj_set_size(near_list, ri(ncw), LV_SIZE_CONTENT);
-	/* advanced, one column in four groups: the developer's, the links' timing (the phone app's Advanced), Android Auto's
-	 * paired phones, software update */
-	float aw = w - xp - pad;
-	c = set_page[4];
-	group_title(c, "Developer");
-	switch_note_row(c, "SSH", "Needs a paired key, or one on the card", 2, aw);
-	button_row(c, text_block(c, "Pair a computer", "The " UNIT " shows a page and a code: that computer adds its key, within 5 minutes"),
-		   "Pair", pair_tap, aw); /* only from this tap: someone at the Dash */
-	switch_note_row(c, "Record drives", "CAN and Commander data to the card, for replays at the desk", 4, aw);
-	switch_note_row(c, "Save logs", "To the card, for reading a drive afterwards. Off: no logs at all, sparing the card. From the next start", 13, aw);
-	set_host_l = label(c, FS(REGULAR, 14, UI_S_PANEL), M3_ON_SURFACE); /* the Panda's address, its editor beside it */
-	lv_label_set_long_mode(set_host_l, LV_LABEL_LONG_MODE_DOTS);
-	button_row(c, set_host_l, "Panda host", host_tap, aw);
-	lv_obj_set_height(set_host_l, lv_font_get_line_height(lv_obj_get_style_text_font(set_host_l, 0))); /* one line, dots */
-	lv_obj_set_style_margin_top(group_title(c, "Links"), ri(PB(14)), 0);
-	switch_note_row(c, "Sparse polling", "Steadier speed, slower doors and belts", 5, aw);
-	switch_note_row(c, "Bluetooth waits for WiFi", "No Bluetooth until the WiFi stream runs, however long", 6, aw);
-	lv_obj_set_style_margin_top(group_title(c, "Android Auto"), ri(PB(14)), 0);
+	/* Android Auto: its picture, the phones paired */
+	c = set_page[DASH_SET_AA];
+	switch_note_row(c, "Android Auto at 480p", "Scaled up to fit: a softer picture, lighter on the WiFi and the phone. From the next connection", 8, cw);
 	lv_obj_t *fw = text_block(c, "Paired phones", "Each one gets Android Auto's WiFi password whenever it is on. Forget them "
 						      "all (a phone sold, a passenger's), then pair yours again from the AA button");
-	fg_aa.btn = button_row(c, fw, "Forget phones", aa_forget_tap, aw);
-	lv_obj_set_style_margin_top(group_title(c, "Software update"), ri(PB(14)), 0);
-	switch_note_row(c, "Automatic updates", "With internet (never the car's WiFi): download, check the signature, install at the next start", 7, aw);
+	fg_aa.btn = button_row(c, fw, "Forget phones", aa_forget_tap, cw);
+	/* the system: software update, restart, and the developer's */
+	c = set_page[DASH_SET_SYSTEM];
+	group_title(c, "Software update");
+	switch_note_row(c, "Automatic updates", "With internet (never the car's WiFi): download, check the signature, install at the next start", 7, cw);
 	set_ota_l = label(c, FS(REGULAR, 14, UI_S_PANEL), M3_ON_SURFACE); /* the version, what dash-update says */
 	lv_label_set_long_mode(set_ota_l, LV_LABEL_LONG_MODE_WRAP);
-	set_ota_btn = button_row(c, set_ota_l, "Check for updates", ota_tap, aw);
+	set_ota_btn = button_row(c, set_ota_l, "Check for updates", ota_tap, cw);
 	ota_refresh(true);
-	lv_obj_set_style_margin_top(group_title(c, "Restart"), ri(PB(14)), 0);
 	lv_obj_t *rw = text_block(c, "Restart the screen", DASH_RESTART_NOTE);
-	fg_restart.btn = button_row(c, rw, "Restart", restart_tap, aw);
+	fg_restart.btn = button_row(c, rw, "Restart", restart_tap, cw);
+	lv_obj_set_style_margin_top(group_title(c, "Developer"), ri(PB(14)), 0);
+	switch_note_row(c, "SSH", "Needs a paired key, or one on the card", 2, cw);
+	button_row(c, text_block(c, "Pair a computer", "The " UNIT " shows a page and a code: that computer adds its key, within 5 minutes"),
+		   "Pair", pair_tap, cw); /* only from this tap: someone at the Dash */
+	switch_note_row(c, "Record drives", "CAN and Commander data to the card, for replays at the desk", 4, cw);
+	switch_note_row(c, "Save logs", "To the card, for reading a drive afterwards. Off: no logs at all, sparing the card. From the next start", 13, cw);
+	switch_row(c, "Show frames per second", 12, cw);
 	tab_select(set_tab);
 	show(settings, false);
 }
@@ -4705,7 +4713,7 @@ void dash_ui_settings(const dash_settings_t *s)
 void dash_ui_ask_car(void)
 {
 	show(set_car_ask, true);
-	dash_ui_settings_tab(1);
+	dash_ui_settings_tab(DASH_SET_CAR);
 	dash_ui_show(DASH_VIEW_SETTINGS);
 }
 
@@ -4861,7 +4869,7 @@ void dash_ui_show(int v)
 		offset_note();
 		slider_look();
 		settings_fill_nets();
-		if (set_tab == 3) save(DASH_NET_SCAN); /* opened on the Network tab: a fresh Nearby list */
+		if (set_tab == DASH_SET_NETWORK) save(DASH_NET_SCAN); /* opened on the Network tab: a fresh Nearby list */
 		tz_look();
 		grid_look();
 		grid_bg_look();
@@ -4988,7 +4996,7 @@ static void set_snack(const dash_state_t *s)
 {
 	bool approving = s->bt == BT_APPROVING; /* the one step that needs a hand: said until it is done */
 	/* (the car panel says both in its own line, and the settings' Commander tab the step, where the prompt hid its foot) */
-	approving &= !(view == DASH_VIEW_SETTINGS && set_tab == 0);
+	approving &= !(view == DASH_VIEW_SETTINGS && set_tab == DASH_SET_COMMANDER);
 	bool say = (approving || s->toast[0]) && view != DASH_VIEW_CAR_PANEL;
 	if (!say) {
 		show(snack, false);
@@ -5213,14 +5221,14 @@ static void wifi_tap(lv_event_t *e)
 {
 	(void)e;
 	if (view == DASH_VIEW_PROJECT) return; /* in the split the box is status only: settings would sit under the video */
-	dash_ui_settings_tab(3);
+	dash_ui_settings_tab(DASH_SET_NETWORK);
 	dash_ui_show(DASH_VIEW_SETTINGS);
 }
 static void bt_tap(lv_event_t *e)
 {
 	if (view == DASH_VIEW_PROJECT || S.bt == BT_APPROVING) return; /* status only in the split */
 	if (!bt_ready(S.bt)) approve_tap(e);
-	dash_ui_settings_tab(0);
+	dash_ui_settings_tab(DASH_SET_COMMANDER);
 	dash_ui_show(DASH_VIEW_SETTINGS);
 }
 
@@ -5287,7 +5295,7 @@ static void set_approval(dash_bt_t b)
 	bool ready = bt_ready(b), press = b == BT_APPROVING;
 	if (ready) t = "Approved: this " UNIT " is linked to the Commander.", c = REGEN;
 	else if (press) t = "Now, in the car: double-press the right scroll wheel.", c = WARN;
-	else if (approve_asked && b == BT_PAUSED) t = "Waiting for the car's WiFi stream first (Advanced: Bluetooth waits for WiFi).", c = ACCENT;
+	else if (approve_asked && b == BT_PAUSED) t = "Waiting for the car's WiFi stream first (Bluetooth waits for WiFi, below).", c = ACCENT;
 	else if (approve_asked && b == BT_AWAY) t = "Looking for the Commander: is the car awake? A phone's S3XY app may hold it: close it.", c = ACCENT;
 	else if (approve_asked) t = "Connecting to the Commander… keep the car awake.\nNext: the scroll wheel, when this says so.", c = ACCENT;
 	else if (b == BT_REFUSED) t = "Not approved (refused, or no press in time). Tap Approve to try again.", c = ALERT;

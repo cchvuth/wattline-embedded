@@ -1,6 +1,6 @@
 #!/bin/sh
 # The logs and the swap file, once /data is there (S01data: the card's ext4 partition). No console is wired out, so
-# with "Save logs" on (Settings, Advanced; save_logs in /data/settings.conf) everything worth knowing goes to
+# with "Save logs" on (Settings, System; save_logs in /data/settings.conf) everything worth knowing goes to
 # /data/log/<boot>/ (/var/log/sd links there), every 5 s; the 30 latest boots' folders are kept, and in the running
 # boot's the files others append to (dash.out, wpa.txt, wifi.txt, mcu.txt) are copied to <name>.1 and emptied once past
 # 1 MiB. syslog has its own rotation (/etc/default/syslogd), the dash's log and drive recordings (/data/rec) theirs

@@ -33,7 +33,7 @@ exactly onto a widget of its size swaps the two. A layout without places takes t
 
 ## When it shows
 
-When it is the layout: Settings, Display, "Layout": Full, Basic (the phone layout's: the F133 and the phone app) or
+When it is the layout: Settings, Layout, "Layout": Full, Basic (the phone layout's: the F133 and the phone app) or
 Grid, a tap the next. It stays whatever the links do, and every figure in it is Bluetooth's alone (a car state only the
 Commander's pushes write, app/bridge.c): with WiFi live, the Commander still sends the grid its fields, beside what WiFi
 lacks. The glows and the snackbar show over the grid. (A layout saved with the old "Bluetooth only" mode opens on
@@ -94,7 +94,7 @@ phone's picture goes, not a button:
 
 ## Page automation
 
-Settings, Display: **Grid page when driving / parked / charging**, each Off or a page (1-8; 1, 2 and 3 at first, the
+Settings, Layout: **Grid page when driving / parked / charging**, each Off or a page (1-8; 1, 2 and 3 at first, the
 default set's). The grid turns to that page as the car starts doing it, from Bluetooth alone (`bt_situation`,
 core/bt_stats.c; the phone app's `GridSituation`): driving is D, R or N, parked is P, charging is P with energy going
 into the pack (battery power under -1 kW). A situation counts once it has held 2 s (charging 10 s), and only a change

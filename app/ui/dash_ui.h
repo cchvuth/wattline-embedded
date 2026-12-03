@@ -77,7 +77,10 @@ enum { DASH_SETTINGS_SAVE, DASH_CMDR_APPROVE, DASH_CMDR_FORGET, DASH_PAIR_START,
 typedef void (*dash_settings_cb)(int what, const dash_settings_t *s, void *ctx);
 void dash_ui_set_settings_cb(dash_settings_cb cb, void *ctx);
 void dash_ui_settings(const dash_settings_t *s); /* the saved values, as the screen should show them */
-void dash_ui_settings_tab(int i);                 /* 0 Commander, 1 Car, 2 Display, 3 Network, 4 Advanced */
+/* the settings' categories, in the rail's order: the screen's brightness first (reached for most, and at night) */
+enum { DASH_SET_DISPLAY, DASH_SET_LAYOUT, DASH_SET_UNITS, DASH_SET_CAR, DASH_SET_COMMANDER, DASH_SET_NETWORK, DASH_SET_AA,
+       DASH_SET_SYSTEM, DASH_SET_TABS };
+void dash_ui_settings_tab(int i);                 /* a DASH_SET_* */
 void dash_ui_ask_car(void);                       /* first boot: the Car tab, "Which car do you have?" over it */
 
 enum { DASH_VIEW_DASH, DASH_VIEW_CAR_PANEL, DASH_VIEW_SETTINGS, DASH_VIEW_NETWORK, DASH_VIEW_PAIR, DASH_VIEW_PROJECT };
