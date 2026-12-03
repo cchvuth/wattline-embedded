@@ -4382,7 +4382,7 @@ static void settings_build(void)
 	lv_obj_t *cnote = label(c, FS(REGULAR, 12, UI_S_PANEL), W54);
 	lv_obj_set_width(cnote, ri(w - xp - pad));
 	lv_label_set_text(cnote, "The car's picture, its seats and belts, and a rear-motor car's ring (the pedals on the right) follow it.");
-	switch_row(c, "Car as an outline", 14, w - xp - pad); /* its picture's outline, in the accent */
+	switch_row(c, "Car as an outline", 14, w - xp - pad); /* its line drawing in grey, in the picture's place */
 	/* the display: the screen's brightness (reached for most, and at night: the first tab) */
 	c = set_page[DASH_SET_DISPLAY];
 	switch_row(c, "Follow car screen brightness", 3, cw);

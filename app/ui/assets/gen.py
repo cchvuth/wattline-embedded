@@ -88,7 +88,7 @@ for name, d, key, seats in CARS:
         return Image.open(p).convert('RGBA').resize(size, Image.LANCZOS) if os.path.exists(p) else None
 
     emit(f'car_{name}', load('car.png'))
-    emit(f'car_{name}_outline', load('car_outline.png'))   # (the phone app's tools/trace_cars.py)
+    emit(f'car_{name}_outline', load('car_outline.png'))   # (the phone app's tools/outline_cars.py)
     lay = {}
     for f in ('drl', 'drl_glow'):
         im = load(f + '.png')

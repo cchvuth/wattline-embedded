@@ -132,8 +132,8 @@ int main(void) {
   CHECK(strstr(slurp("settings.conf"), "\naa_low_res = 1\n") != NULL);   // aa reads this exact form
   { dash_settings_t again; settings_load(&again, &cf); CHECK(again.aa_low_res); }
   back.show_fps = true;                                                      // the frame counter's switch
-  back.save_logs = true;
-  back.car_outline = true;                                                   // the car as its outline                                                     // logs on the card (the start scripts grep it)
+  back.save_logs = true;                                                     // logs on the card (the start scripts grep it)
+  back.car_outline = true;                                                   // the car as its outline
   CHECK(settings_save(&back) == 0);
   { dash_settings_t again; settings_load(&again, &cf); CHECK(again.show_fps); CHECK(again.save_logs); CHECK(again.car_outline); }
   CHECK(strstr(slurp("settings.conf"), "\nsave_logs = 1\n") != NULL);   // the line S02sd and S05data look for
