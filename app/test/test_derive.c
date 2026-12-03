@@ -774,9 +774,10 @@ static int filter_polled(void) {
 static bool filter_empty(void) { for (int i = 0; i < 256; i++) if (K.filter[i]) return false; return true; }
 static void test_dial_pause(void) {   // a Bluetooth dial pauses the WiFi stream: the session and the values held
   fresh();
+  K.data[0x118][2] = 1 << 5;   // parked (0x118's gear: 1, P); the moving rule below
   link_connect(&L, now);
   run(3200);
-  CHECK(L.state == LINK_LIVE && !filter_empty());
+  CHECK(L.state == LINK_LIVE && !filter_empty() && C.gear == 'P');
   int opens = K.opens, sent;
   CHECK(link_dial(&L, true, false, now) == 1 && L.paused && C.wifi_paused);
   CHECK(filter_empty());                      // the Commander sends nothing more
@@ -807,6 +808,20 @@ static void test_dial_pause(void) {   // a Bluetooth dial pauses the WiFi stream
   CHECK(L.pause_fails == 3 && link_dial(&L, true, false, now) == 0 && !L.paused && !filter_empty());
   CHECK(link_dial(&L, false, true, now) == 0 && L.pause_fails == 0);   // linked at last: pausing comes back
 
+  K.data[0x118][2] = 4 << 5;   // driving (D): one paused dial each 5 minutes at most, the speed held through it
+  run(200);
+  CHECK(C.gear == 'D' && link_dial(&L, true, false, now) == 1);
+  run(1000);
+  CHECK(link_dial(&L, false, true, now) == -1);
+  run(3200);
+  CHECK(link_dial(&L, true, false, now) == 0 && !L.paused);   // the next within 5 minutes: the stream stays
+  link_dial(&L, false, true, now);
+  now += 300000;
+  run(3200);
+  CHECK(link_dial(&L, true, false, now) == 1);   // 5 minutes on: paused again
+  link_dial(&L, false, true, now);
+  run(3200);
+
   link_disconnect(&L, now);   // no stream: a dial pauses nothing
   CHECK(link_dial(&L, true, false, now) == 0 && !L.paused);
   link_dial(&L, false, false, now);
@@ -819,6 +834,8 @@ static void test_dial_pause(void) {   // a Bluetooth dial pauses the WiFi stream
   link_dial(&L, true, false, now);
   run(8000);
   CHECK(!isnan(b) && car_display_brightness(&C, now) == b);
+  C.charge_ac_on = 1, C.p.line_at = now - 5000;   // plugged in: held too (its line frame 5 s old)
+  CHECK(car_plugged(&C, now));
   link_dial(&L, false, true, now);
   run(6000);
   link_disconnect(&L, now);

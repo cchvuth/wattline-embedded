@@ -104,7 +104,7 @@ static int request(cmdr_t *c, const uint8_t *m, size_t n, uint64_t *status, uint
 // ---- session ----
 
 static void set(cmdr_t *c, cmdr_state s, const char *why) { c->state = s, c->why = why; }
-// Said at once (published from inside the dial): a scan and a connect block for up to 20 s between turns.
+// Said at once (published from inside the dial): a scan and a connect block for up to ~50 s between turns.
 static void dialling(cmdr_t *c, cmdr_state s, const char *why) {
   set(c, s, why);
   if (c->cfg.on_state) c->cfg.on_state(c->cfg.data_ctx);
@@ -332,7 +332,7 @@ static void dial(cmdr_t *c, int64_t now) {
   teardown(c);
   cmdr_state kind;
   int e = open_link(c, now, &kind, &why);
-  if (c->io.now) now = c->io.now(c->io.ctx); // the dial can block 20 s: retries count from its end
+  if (c->io.now) now = c->io.now(c->io.ctx); // the dial can block ~50 s: retries count from its end
   // not seen, or a dial that failed before the Commander answered (a connect, the handshake): nothing was asked, the
   // tap still stands (for its ASK_KEEP_MS), where two such failures left the next dial refused with no prompt
   if (e < 0 && spent) c->asks++;
@@ -569,7 +569,7 @@ int cmdr_press_guard(cmdr_action a, int parked, char gear) {
 }
 
 int cmdr_press(cmdr_t *c, cmdr_action a, int parked, char gear, int64_t now) {
-  if (!ready(c)) { // answered now; the look is the next tick's (a dial here would hold the answer up to 20 s)
+  if (!ready(c)) { // answered now; the look is the next tick's (a dial here would hold the answer up to ~50 s)
     if (c->paused) cmdr_kick(c, 1, now); // kept for when WiFi lets go (no dial)
     else if (c->on && c->state != CS_APPROVING) c->asks = 2, c->ask_at = now, c->parked = 0, c->attempt = 0, c->retry_at = now;
     return CMDR_E_NOT_READY;

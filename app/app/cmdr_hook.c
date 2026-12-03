@@ -59,7 +59,8 @@ void cmdr_hook_stop(void) {
 int cmdr_hook_fd(void) { return B ? ble_fd(B) : -1; }
 static int64_t aside_asked_at = -1;   // a step-aside posted, its reply not yet taken
 void cmdr_hook_step_aside(void) { post(BLE_STEP_ASIDE, 0, 0, 0), aside_asked_at = B ? mono_ms() : -1; }
-bool cmdr_hook_aside_pending(int64_t now) { return aside_asked_at >= 0 && now - aside_asked_at < 20000; }
+// (60 s: a dial blocks the session's thread up to ~50 s, a 5 s scan, a 30 s connect, 10 s for its services, the names)
+bool cmdr_hook_aside_pending(int64_t now) { return aside_asked_at >= 0 && now - aside_asked_at < 60000; }
 int64_t cmdr_hook_settle_until(void) { return settle_until; }
 void cmdr_hook_wifi_first(int on) {
   static int sent = -1;

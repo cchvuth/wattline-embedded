@@ -23,6 +23,7 @@ typedef struct {                // kept in dash.conf, not hard-coded in the logi
   int steer_readd_ms;           // the steering group's add said again once its frames stop this long (1000)
   int dial_pause_ms;            // a Bluetooth dial pauses the stream at most this long (12000)
   int dial_pause_fails;         // paused dials that still failed before pausing stops until Bluetooth links (3)
+  int dial_pause_moving_ms;     // moving, a dial pauses the stream once this long at most (300000): speed held meanwhile
 } link_cfg_t;
 extern const link_cfg_t kLinkDefaults;
 
@@ -48,6 +49,7 @@ typedef struct {
   bool paused, dialing;         // the stream paused for a Bluetooth dial; a dial under way (link_dial)
   int pause_fails;              // paused dials in a row that failed
   int64_t pause_from;           // this dial's pause began, or NEVER
+  int64_t moving_pause_at;      // the last pause that began with the car moving, or NEVER
   int attempt, slot, skip_stray;
   int64_t next_tick, slot2_at, retry_at;
   int64_t connected_at, last_recv, can_at, stream_at, ack_sub_at, beat_at, hot_until, back_until, skip_at;
@@ -82,5 +84,6 @@ bool link_trying(const link_t *l);               // Bluetooth starts no link whi
 // A dial that starts with the stream live pauses it (clear; only the keep-alive hello goes out; values hold): the
 // screen's radio and the Commander's each share the 2.4 GHz air with the stream, and LE connects beside it took
 // 15-20 s or failed. Back at the dial's end, or after dial_pause_ms; after dial_pause_fails paused dials that still
-// failed, none paused until Bluetooth links (the stream comes first). Returns 1 paused, -1 resumed, 0 no change.
+// failed, none paused until Bluetooth links (the stream comes first); moving (not P, or rolling), one pause each
+// dial_pause_moving_ms at most (its speed and power held). Returns 1 paused, -1 resumed, 0 no change.
 int link_dial(link_t *l, bool dialing, bool linked, int64_t now);

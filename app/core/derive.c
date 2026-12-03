@@ -81,7 +81,8 @@ void car_set_steer(car_t *c, double v, int64_t now) {
   if (!isnan(v) && fabs(v) >= kSteerShowDeg) c->p.turned_at = now;
 }
 
-bool car_plugged(const car_t *c, int64_t now) { return c->charge_ac_on == 1 && now - c->p.line_at < 2000; }
+// (the stream paused for a Bluetooth dial: held, as the brightness)
+bool car_plugged(const car_t *c, int64_t now) { return c->charge_ac_on == 1 && (c->wifi_paused || now - c->p.line_at < 2000); }
 double car_wall_max_kw(const car_t *c) {
   if (!c->p.phases || isnan(c->charge_line_v) || isnan(c->charge_limit_a)) return NUL;
   return c->charge_line_v * c->charge_limit_a * c->p.phases / 1000;

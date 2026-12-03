@@ -91,7 +91,7 @@ static int p_settle(void *x, int64_t now) {
   int64_t s = cmdr_hook_settle_until();
   if (s > d->aside_until) d->aside_until = s;
   if (now < d->aside_until) return (int)(d->aside_until - now);
-  if (cmdr_hook_aside_pending(now)) return 200;   // Bluetooth still mid-dial (up to 20 s): its answer, then the settle
+  if (cmdr_hook_aside_pending(now)) return 200;   // Bluetooth still mid-dial (up to ~50 s): its answer, then the settle
   d->aside_asked = false;   // the next attempt asks again
 #else
   (void)x, (void)now;

@@ -10,7 +10,7 @@ const link_cfg_t kLinkDefaults = {
   .tick_ms = 1000, .quiet_ms = 3000, .lost_ms = 8000, .frozen_ms = 8000,
   .backoff_ms = {1000, 3000, 6000, 10000}, .ack_resub_ms = 2000, .warmup_ms = 2000, .slot_ms = 500,
   .stray_ms = 300, .strays = 3, .flood_frames = 100, .flood_ms = 5000, .hot_ms = 3000, .back_ms = 3000,
-  .steer_readd_ms = 1000, .dial_pause_ms = 12000, .dial_pause_fails = 3,
+  .steer_readd_ms = 1000, .dial_pause_ms = 12000, .dial_pause_fails = 3, .dial_pause_moving_ms = 300000,
 };
 
 static bool has(const uint8_t *set, unsigned id) { return id < 2048 && set[id >> 3] >> (id & 7) & 1; }
@@ -97,7 +97,7 @@ void link_init(link_t *l, car_t *car, link_port_t port, int64_t now) {
   l->connected_at = l->last_recv = l->can_at = l->stream_at = l->ack_sub_at = l->hot_until = NEVER;
   l->back_until = l->skip_at = l->flooded = l->speed_at = NEVER;
   l->beat_at = l->last_hz = now;
-  l->pause_from = NEVER;
+  l->pause_from = l->moving_pause_at = NEVER;
   set_state(l, LINK_IDLE, "disconnected", NEVER, now);
 }
 
@@ -414,6 +414,9 @@ int link_dial(link_t *l, bool dialing, bool linked, int64_t now) {
   if (!l->dialing) {   // a dial starts
     l->dialing = true;
     if (l->state != LINK_LIVE || l->pause_fails >= l->cfg.dial_pause_fails) return 0;
+    bool moving = l->car->gear != 'P' || l->car->speed > 0.5;
+    if (moving && l->moving_pause_at != NEVER && now - l->moving_pause_at < l->cfg.dial_pause_moving_ms) return 0;
+    if (moving) l->moving_pause_at = now;
     l->pause_from = now;
     pause_stream(l, true, now);
     return 1;
