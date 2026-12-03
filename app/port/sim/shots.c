@@ -353,6 +353,9 @@ int main(int argc, char **argv)
 		clock_ms += 600;
 		bad |= expect(tap_label(lv_screen_active(), "Restore default buttons"), "the dash's own buttons back");
 		dash_ui_show(DASH_VIEW_DASH);
+		bad |= shot(d, out, "touch-slots-restored", &s, DASH_VIEW_DASH);
+		bad |= expect(shown_with(lv_screen_active(), &ic_mirror) && !shown_with(lv_screen_active(), &ic_a_glovebox) &&
+			      !shown_with(lv_screen_active(), &ic_a_seat_heat), "the dash's own buttons back: their glyphs, no action's");
 		dash_settings_t st = {.minor_figures = true, .hour12 = true, .brightness_pct = 70, .follow_car = true, .car = 4, .sparse = true, .wifi_first = true, .net_count = 3,
 				      .net = {{"S3XY_OBD", ""}, {"Home WiFi", ""}, {"Phone hotspot", ""}},
 				      .tz = "CET-1CEST,M3.5.0,M10.5.0/3", .panda_host = "192.168.4.1", .panda_port = 1338,

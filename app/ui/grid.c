@@ -32,7 +32,7 @@ static const struct {
 	[GW_LINKS] = {"links", "Connections", 2, {{1, 1}, {2, 1}}},
 };
 
-enum { GRID_MAX = 128, GRID_PAGES = 8, GV_TXT = 12 };
+enum { GRID_MAX = 160, GRID_PAGES = 8, GV_TXT = 12 };
 typedef struct {
 	uint8_t type, size; /* size: an index into gw_type[type].sz */
 	uint8_t page;       /* the page it is on (its own: a removal elsewhere moves nothing across pages) */
@@ -609,12 +609,17 @@ static float act_icon_d(gsz_t z, float room) { return fminf(GG.ch * (z.h == 2 ? 
  * only what differs */
 static size_t opt_common(const cmdr_car_act *a, int n)
 {
-	const char *w0 = cmdr_car_words[a->first];
+	const char *w[4];
+	for (int j = 0; j < n && j < 4; j++) { /* (each as its button says it: after any "Group: ") */
+		const char *c = strstr(cmdr_car_words[a->first + j], ": ");
+		w[j] = c ? c + 2 : cmdr_car_words[a->first + j];
+	}
+	const char *w0 = w[0];
 	size_t cut = 0;
 	for (size_t k = 0; w0[k]; k++) {
 		if (w0[k] != ' ') continue;
 		bool all = true;
-		for (int j = 1; j < n && all; j++) all = !strncmp(cmdr_car_words[a->first + j], w0, k + 1) && cmdr_car_words[a->first + j][k + 1];
+		for (int j = 1; j < n && j < 4 && all; j++) all = !strncmp(w[j], w0, k + 1) && w[j][k + 1];
 		if (all && w0[k + 1]) cut = k + 1;
 		else break;
 	}
@@ -2049,6 +2054,7 @@ static void gw_remove_tap(lv_event_t *e)
 {
 	int i = (int)(intptr_t)lv_event_get_user_data(e);
 	if (!grid_edit || i < 0 || i >= gw_n || gw_n <= 1) return; /* (none left would be the default set again) */
+	edit_touch_at = lv_tick_get(); /* (a touch: the edit mode a minute more) */
 	if (grid_swiped_at && lv_tick_elaps(grid_swiped_at) < 400) return;
 	memmove(&gw[i], &gw[i + 1], (gw_n - i - 1) * sizeof gw[0]);
 	gw_n--, gw_fix = -1;
@@ -2490,6 +2496,14 @@ static void grid_glows_cut(bool cut)
 	lv_obj_set_x(glow_r, end > G.W - r ? end : ri(G.W - r));
 	lv_obj_set_width(glow_r, end > G.W - r ? ri(G.W) - end : r);
 }
+static bool overlay_open(void);
+/* a finger on the screen now (the page automation waits for none) */
+static bool finger_down(void)
+{
+	for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
+		if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER && lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED) return true;
+	return false;
+}
 static void grid_set(const dash_state_t *s)
 {
 	if (!grid_shown) { /* over the dash (left as it is under it: covered, LVGL draws none of it) */
@@ -2508,7 +2522,8 @@ static void grid_set(const dash_state_t *s)
 		if (!sit_ready) bt_sit_init(&sit), sit_ready = true;
 		int now_sit = bt_situation(&sit, s->gs, s->live, lv_tick_get());
 		int pg = now_sit >= 0 ? ST.grid_auto[now_sit] : 0;
-		if (pg >= 1 && pg <= grid_pages && pg - 1 != grid_at && !grid_edit && drag_i < 0 && resize_i < 0)
+		if (pg >= 1 && pg <= grid_pages && pg - 1 != grid_at && !grid_edit && drag_i < 0 && resize_i < 0 && !gpj &&
+		    !overlay_open() && !finger_down()) /* (the phone's picture in a widget stays: its page held, as a swipe is) */
 			grid_show_page(pg - 1);
 	}
 	if (grid_undo_l) text_color(grid_undo_l, grid_can_undo ? M3_ON_SURFACE : W38);

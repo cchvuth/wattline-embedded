@@ -1540,6 +1540,7 @@ static uint32_t air_color(float c) { return !isnan(c) && lroundf(c) <= 3 ? COLD 
 /* The car panel action each button's place holds (ST.slots: "Group|Name", car_actions.dart homeSlots), an index of
  * cmdr_car_acts, or -1: its own button. Worked out again whenever the settings change (slots_refresh). */
 static int slot_act[CHIPS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+static int chip_shown[CHIPS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}; /* the action each chip is laid out for */
 static void slots_refresh(void)
 {
 	for (int i = 0; i < CHIPS; i++) {
@@ -1571,7 +1572,8 @@ static void set_chips(const dash_state_t *s)
 			fill(c->box, 0);
 			border(c->box, pending ? ACCENT : W70, pending ? PC(2) : PC(1));
 			icon_color(c->icon, WHITE);
-			if (lv_image_get_src(c->icon) != src) {
+			if (chip_shown[i] != slot_act[i]) { /* laid out again whenever the action changes (an icon two share: its tag) */
+				chip_shown[i] = slot_act[i];
 				img_src(c->icon, src);
 				lv_image_set_scale(c->icon, (uint32_t)(256 * PC(tag[0] ? 22 : 24) / src->header.h + 0.5f));
 				if (!tag[0]) align(c->icon, LV_ALIGN_CENTER, 0, 0);
@@ -1587,7 +1589,8 @@ static void set_chips(const dash_state_t *s)
 			}
 			continue;
 		}
-		if (lv_image_get_scale(c->icon) != 256) { /* its own glyph back after an action held its place */
+		if (chip_shown[i] >= 0) { /* its own glyph back after an action held its place */
+			chip_shown[i] = -1;
 			lv_image_set_scale(c->icon, 256);
 			img_src(c->icon, chip_icons[i]);
 			align(c->icon, LV_ALIGN_CENTER, 0, 0);

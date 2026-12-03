@@ -121,6 +121,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
   if (settings_root) {
     snprintf(path, sizeof path, "%s/settings.conf", settings_root);
     if ((f = fopen(path, "r"))) {
+      bool auto_seen = false;   // (no grid_auto line: a layout of its own saved before it was offered: off)
       while (fgets(line, sizeof line, f)) {
         char *eq = strchr(line, '=');
         if (!eq) continue;
@@ -148,6 +149,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
         else if (!strcmp(k, "grid")) { if (strlen(val) < sizeof st->grid) strcpy(st->grid, val); }
         else if (!strcmp(k, "grid_bg")) st->grid_bg = v < 0 ? 0 : v > 30 ? 30 : v;
         else if (!strcmp(k, "grid_auto")) {   // "1,2,3": each 0 (none) to 8
+          auto_seen = true;
           int a[3];
           if (sscanf(val, "%d,%d,%d", &a[0], &a[1], &a[2]) == 3)
             for (int j = 0; j < 3; j++) st->grid_auto[j] = a[j] < 0 || a[j] > 8 ? 0 : a[j];
@@ -175,6 +177,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
         }
       }
       fclose(f);
+      if (!auto_seen && st->grid[0]) st->grid_auto[0] = st->grid_auto[1] = st->grid_auto[2] = 0;   // (its pages are not the default set's)
       log_msg("settings: %s", path);
     }
     snprintf(path, sizeof path, "%s/wifi/networks.conf", settings_root);

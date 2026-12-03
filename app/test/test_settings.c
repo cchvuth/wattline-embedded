@@ -111,6 +111,20 @@ int main(void) {
     CHECK(strlen(big.grid) > 5900 && settings_save(&big) == 0);
     settings_load(&again, &cf);
     CHECK(!strcmp(again.grid, big.grid) && again.ota_auto);   // (and the lines after it read as before)
+    CHECK(again.grid_auto[0] == 1 && again.grid_auto[2] == 3);   // written with the layout: kept
+    settings_save(&back);
+  }
+  {   /* a layout of its own saved before the page automation was offered (no grid_auto line): off, its pages its own */
+    char p[256];
+    snprintf(p, sizeof p, "%s/settings.conf", root);
+    FILE *f = fopen(p, "w");
+    fputs("grid_mode = 2\ngrid = speed:2x2;power:2x2\n", f), fclose(f);
+    static dash_settings_t old;
+    settings_load(&old, &cf);
+    CHECK(old.grid[0] && old.grid_auto[0] == 0 && old.grid_auto[1] == 0 && old.grid_auto[2] == 0);
+    f = fopen(p, "w"), fputs("grid_mode = 2\n", f), fclose(f);   // no layout saved: the default set's 1, 2, 3
+    settings_load(&old, &cf);
+    CHECK(old.grid_auto[0] == 1 && old.grid_auto[1] == 2 && old.grid_auto[2] == 3);
     settings_save(&back);
   }
   back.aa_low_res = true;                                                    // Android Auto's lower resolution
