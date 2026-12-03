@@ -64,7 +64,7 @@ typedef enum {
   CS_APPROVING,  // linked, polling SendUUID: double-press the right scroll wheel
   CS_REFUSED,    // not approved: parked until a tap
   CS_SCANNING,   // dialling: looking for the Commander (up to 5 s)
-  CS_LINKING,    // dialling: connecting and the handshake (up to 15 s)
+  CS_LINKING,    // dialling: connecting (up to 30 s), its services (10 s) and the handshake
   CS_READY,
 } cmdr_state;
 enum { CMDR_NONE, CMDR_LEAN, CMDR_FULL };  // what a session subscribes to

@@ -323,10 +323,13 @@ static int io_connect(void *ctx, const char *addr) {
   int n = snprintf(t->dev, sizeof t->dev, "%s/dev_%s", t->adapter, addr);
   for (char *c = t->dev + n - strlen(addr); *c; c++) if (*c == ':') *c = '_';
   // each step's time in the log: a link that sits in LINK and fails says where (connect, services, names)
-  int64_t t0 = now_ms(), end = t0 + 15000;
-  if (ok(call(t, t->dev, DEV_IF, "Connect", NULL, NULL, 15000)))
+  // Next to the Wi-Fi stream on the shared radio an LE connect can take 15-20 s: a 15 s limit cut links that were
+  // coming (one up at 14.9 s, no time left for its services) and redialled for minutes. The services get their own time.
+  enum { CONNECT_MS = 30000, SERVICES_MS = 10000 };
+  int64_t t0 = now_ms();
+  if (ok(call(t, t->dev, DEV_IF, "Connect", NULL, NULL, CONNECT_MS)))
     return fprintf(stderr, "ble: connect failed after %lld ms\n", (long long)(now_ms() - t0)), -1;
-  int64_t t1 = now_ms();
+  int64_t t1 = now_ms(), end = t1 + SERVICES_MS;
   while (!prop_bool(t, t->dev, DEV_IF, "ServicesResolved")) {
     if (now_ms() >= end || !prop_bool(t, t->dev, DEV_IF, "Connected"))
       return fprintf(stderr, "ble: connected in %lld ms, services not resolved after %lld ms (%s)\n", (long long)(t1 - t0),
