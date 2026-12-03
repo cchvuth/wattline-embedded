@@ -87,6 +87,7 @@ typedef struct { char last[24]; int fails; } wifi_track_t;   // the last wpa_sta
 // What the WiFi button says while not joined, or -1 (joined: the link's). oper: wlan0's operstate; wpa: wpa_supplicant's
 // wpa_state, NULL unknown. Two handshakes falling back to DISCONNECTED/SCANNING say "wrong password?".
 int wifi_join_of(wifi_track_t *t, bool exists, const char *oper, bool ipv4, const char *wpa, const char **why);
+bool wifi_rejoin_due(int64_t *from, int64_t *last, int state, int64_t now);   // a join stuck with no address
 int wifi_join(int64_t now, const char **why);   // the system's, looked at every 1.5 s; -1 off Linux
 bool wifi_has_addr(void);   // wlan0 has an IPv4 address on a running link now (fresh, not the 1.5 s look)
 const char *wifi_net_line(void);                // refreshed by wifi_join(); "" off Linux

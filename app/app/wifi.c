@@ -25,6 +25,17 @@ int wifi_join_of(wifi_track_t *t, bool exists, const char *oper, bool ipv4, cons
   return WIFI_JOINING;
 }
 
+// Joined, or joining, with no address for 20 s: udhcpc gone or stuck, or the Commander's DHCP not answering this
+// association (seen after a few short drives, until a restart). Due a full rejoin then (S45wifi-auto: wpa_supplicant
+// and udhcpc anew), 60 s apart at most once. *from: when the join began to wait (-1 none); *last: the last rejoin.
+bool wifi_rejoin_due(int64_t *from, int64_t *last, int state, int64_t now) {
+  if (state != WIFI_JOINING) return *from = -1, false;
+  if (*from < 0) *from = now;
+  if (now - *from < 20000 || now - *last < 60000) return false;
+  *last = now;
+  return true;
+}
+
 // One SCAN_RESULTS line's SSID, as wpa_supplicant prints it (printf_encode: \\ \" \e \n \r \t \xNN), decoded.
 static int unescape(const char *s, size_t n, char *out, size_t cap) {
   size_t o = 0;

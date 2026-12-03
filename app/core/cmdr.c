@@ -145,6 +145,7 @@ static void schedule_retry(cmdr_t *c, const char *why, cmdr_state kind, int64_t 
     return;
   }
   int secs = delays[c->attempt < 4 ? c->attempt : 4];
+  if (c->cfg.wifi_first && secs > 3) secs = 3;   // waiting for WiFi: Bluetooth back within 3 s of a failed dial
   c->attempt++;
   set(c, kind, why);
   c->retry_at = now + secs * 1000;

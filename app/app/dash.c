@@ -369,6 +369,11 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
       int j = wifi_join(now, &jw);
       if (join_was >= 0 && j < 0) link_kick(&d->link, now);
       join_was = j;
+      static int64_t rj_from = -1, rj_last = INT64_MIN / 2;   // joined with no address: joined anew (wifi_rejoin_due)
+      if (wifi_rejoin_due(&rj_from, &rj_last, j, now) && access(PJ_AA_RADIO, F_OK) != 0) {
+        log_msg("wifi: %s for 20 s: joining again", jw);
+        settings_wifi_rejoin();
+      }
     }
 #ifdef DASH_CMDR
     if (now >= next_frame) cmdr_hook_wifi_first(wifi_first_now());   // a frame's look at the AA radio (sent on change)

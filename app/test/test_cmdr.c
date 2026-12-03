@@ -312,6 +312,18 @@ int main(void) {
     run(&c, 50);
     CHECK(dev.scans == scans + 1);
   }
+  // waiting for WiFi (wifi_first, the stream live): never more than 3 s between dials
+  fresh(&c, 1);
+  dev.advertising = 0;
+  cmdr_wifi(&c, 1, 0, now);
+  cmdr_connect(&c, now);
+  static const int capped[] = {2, 3, 3, 3};
+  for (int i = 0; i < 4; i++) {
+    CHECK(c.state == CS_AWAY && c.retry_at == now + capped[i] * 1000);
+    int scans = dev.scans;
+    run(&c, capped[i] * 1000);
+    CHECK(dev.scans == scans + 1);
+  }
   dev.advertising = 1;
   cmdr_kick(&c, 0, now); // the WiFi link found it awake: no waiting out the backoff
   CHECK(c.state == CS_READY && c.attempt == 0);

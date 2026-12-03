@@ -24,6 +24,14 @@ int main(void) {
   CHECK(wifi_join_of(&t, true, "dormant", false, "ASSOCIATING", &why) == WIFI_JOINING && strstr(why, "wrong password?"));
   CHECK(wifi_join_of(&t, true, "up", true, "COMPLETED", &why) == -1 && t.fails == 0);   // joined after all: forgotten
   CHECK(wifi_join_of(&t, true, "down", false, "SCANNING", &why) == WIFI_SCANNING && !strstr(why, "password"));
+  // a join stuck with no address: a rejoin at 20 s, then not again for 60 s; any other state starts the wait over
+  int64_t rf = -1, rl = INT64_MIN / 2;
+  CHECK(!wifi_rejoin_due(&rf, &rl, WIFI_JOINING, 0) && !wifi_rejoin_due(&rf, &rl, WIFI_JOINING, 19999));
+  CHECK(wifi_rejoin_due(&rf, &rl, WIFI_JOINING, 20000) && !wifi_rejoin_due(&rf, &rl, WIFI_JOINING, 21000));
+  CHECK(!wifi_rejoin_due(&rf, &rl, WIFI_SCANNING, 25000) && rf == -1);           // the rejoin's own scan
+  CHECK(!wifi_rejoin_due(&rf, &rl, WIFI_JOINING, 30000) && !wifi_rejoin_due(&rf, &rl, WIFI_JOINING, 79999));
+  CHECK(wifi_rejoin_due(&rf, &rl, WIFI_JOINING, 80000));                          // 60 s after the last
+  CHECK(!wifi_rejoin_due(&rf, &rl, -1, 90000) && rf == -1);                       // an address: over
   // SCAN_RESULTS -> distinct names, strongest first; escapes decoded; hidden (empty) left out
   char nb[6][33];
   const char *sr = "bssid / frequency / signal level / flags / ssid\n"
