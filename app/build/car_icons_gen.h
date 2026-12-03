@@ -40,7 +40,8 @@ extern const lv_image_dsc_t ic_a_light;
 extern const lv_image_dsc_t ic_a_lock;
 extern const lv_image_dsc_t ic_a_lock_open;
 extern const lv_image_dsc_t ic_a_low;
-extern const lv_image_dsc_t ic_a_massage;
+extern const lv_image_dsc_t ic_a_massage_l;
+extern const lv_image_dsc_t ic_a_massage_r;
 extern const lv_image_dsc_t ic_a_mic;
 extern const lv_image_dsc_t ic_a_mirror;
 extern const lv_image_dsc_t ic_a_mirror_dim;
@@ -157,8 +158,8 @@ static const lv_image_dsc_t *const car_act_icon[182] = {
     &ic_a_save,
     &ic_a_seat,
     &ic_a_save,
-    &ic_a_massage,
-    &ic_a_massage,
+    &ic_a_massage_l,
+    &ic_a_massage_r,
     &ic_a_wheel_heat,
     &ic_a_fan,
     &ic_a_fan,
@@ -341,8 +342,8 @@ static const char *const car_act_tag[182] = {
     "L",
     "R",
     "R",
-    "L",
-    "R",
+    "",
+    "",
     "",
     "+",
     "-",
