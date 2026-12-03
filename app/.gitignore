@@ -4,4 +4,5 @@ build/*
 !build/test_decode.c
 # the car panel's actions, generated from the Flutter app's lib/car_actions.dart alike
 !build/car_actions_gen.h
+!build/car_icons_gen.h
 third_party/lvgl-9.6.0/

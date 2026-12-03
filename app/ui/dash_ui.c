@@ -4,6 +4,7 @@
  * and car pictures are the app's own renders (ui/assets/export.sh), the text is Roboto through tiny_ttf. */
 #include "dash_ui.h"
 #include "assets.h"   /* the device's icon set (its profile's UI_GEN: ui/gen, ui/gen/f133) */
+#include "../build/car_icons_gen.h"   /* each car action's icon (ic_a_*), in cmdr_car_acts' order */
 #include "aa_icon.h"
 #include "../core/cmdr_msg.h" /* cmdr_action: what a tap asks for */
 #include "project_region.h"    /* the phone picture's rectangle, shared with the AA receiver */
@@ -234,6 +235,15 @@ static lv_obj_t *icon(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t c)
 	lv_obj_set_style_image_recolor(i, rgb(c), 0);
 	lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
 	lv_obj_set_style_image_opa(i, opa(c), 0);
+	return i;
+}
+/* an icon drawn d px square, scaled from its asset, and laid out at that size (in a flex row or aligned by a corner) */
+static lv_obj_t *icon_px(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t c, float d)
+{
+	lv_obj_t *i = icon(parent, src, c);
+	lv_image_set_scale(i, (uint32_t)(256 * d / src->header.h + 0.5f));
+	lv_obj_set_size(i, ri(d), ri(d));
+	lv_image_set_inner_align(i, LV_IMAGE_ALIGN_CENTER);
 	return i;
 }
 static void icon_color(lv_obj_t *i, uint32_t c)
@@ -1543,16 +1553,6 @@ static void slots_refresh(void)
 				slot_act[i] = k;
 	}
 }
-/* [t] on two lines at the space nearest its middle (widgets.dart _twoLines), into [o] */
-static void two_lines(const char *t, char *o, size_t n)
-{
-	snprintf(o, n, "%s", t);
-	int at = -1, len = (int)strlen(o);
-	for (int i = 0; i < len; i++)
-		if (o[i] == ' ' && (at < 0 || abs(2 * i - len) < abs(2 * at - len))) at = i;
-	if (at >= 0) o[at] = '\n';
-}
-
 static void set_chips(const dash_state_t *s)
 {
 	bool lit[CHIPS] = {s->trunk, s->mirror_tilt && s->wifi_live, s->door_fl, s->door_rl, s->charge_port && s->wifi_live,
@@ -1560,23 +1560,26 @@ static void set_chips(const dash_state_t *s)
 			   massage_mode(s->massage_r)};
 	for (int i = 0; i < CHIPS; i++) {
 		chip_t *c = &chips[i];
-		if (slot_act[i] >= 0) { /* a car panel action in its place: its name, two lines, shrunk to the chip (custom) */
+		if (slot_act[i] >= 0) { /* a car panel action in its place: its icon alone, at the own glyphs' size (car_icons_gen.h;
+		                         * its name is the car panel's: on a chip it never fit) */
 			const cmdr_car_act *a = &cmdr_car_acts[slot_act[i]];
-			char t[64];
-			two_lines(a->name, t, sizeof t);
+			const lv_image_dsc_t *src = car_act_icon[slot_act[i]];
 			bool pending = s->press_pending >= ACT_COUNT + a->first && s->press_pending < ACT_COUNT + a->first + a->n;
-			show(c->icon, false), show(c->note, false), show(c->word, true);
+			show(c->note, false), show(c->word, false), show(c->icon, true);
 			fill(c->box, 0);
 			border(c->box, pending ? ACCENT : W70, pending ? PC(2) : PC(1));
-			if (!strcmp(lv_label_get_text(c->word), t)) continue; /* laid out already */
-			lv_label_set_text(c->word, t);
-			lv_obj_update_layout(c->word);
-			float w = lv_obj_get_width(c->word), room = PC(52) - 2 * PC(4);
-			lv_obj_set_style_transform_scale(c->word, w > room ? (int32_t)(256 * room / w) : 256, 0);
-			lv_obj_set_style_transform_pivot_x(c->word, ri(w / 2), 0);
-			lv_obj_set_style_transform_pivot_y(c->word, lv_obj_get_height(c->word) / 2, 0);
-			lv_obj_center(c->word);
+			icon_color(c->icon, WHITE);
+			if (lv_image_get_src(c->icon) != src) {
+				img_src(c->icon, src);
+				lv_image_set_scale(c->icon, (uint32_t)(256 * PC(24) / src->header.h + 0.5f));
+				align(c->icon, LV_ALIGN_CENTER, 0, 0);
+			}
 			continue;
+		}
+		if (lv_image_get_scale(c->icon) != 256) { /* its own glyph back after an action held its place */
+			lv_image_set_scale(c->icon, 256);
+			img_src(c->icon, chip_icons[i]);
+			align(c->icon, LV_ALIGN_CENTER, 0, 0);
 		}
 		show(c->word, false), show(c->icon, true);
 		bool on = lit[i] && s->live;
@@ -3533,7 +3536,7 @@ static lv_obj_t *outlined(lv_obj_t *parent, const lv_image_dsc_t *ic, const char
 	lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(b, ri(PB(8)), 0);
-	if (ic) icon(b, ic, WHITE);
+	if (ic) icon_px(b, ic, WHITE, PB(18));
 	lv_obj_t *l = label(b, FS(MEDIUM, 14, UI_S_PANEL), WHITE);
 	lv_obj_set_style_text_letter_space(l, ri(PB(0.1)), 0);
 	lv_label_set_text(l, text);
@@ -3605,7 +3608,7 @@ static void panel_build(void)
 			group_title(body, t);
 			r = row(body);
 		}
-		lv_obj_t *b = outlined(r, NULL, c->name, panel_act_tap, i);
+		lv_obj_t *b = outlined(r, car_act_icon[i], c->name, panel_act_tap, i);
 		if (c->n > 1) { /* a choice to make: the menu's arrow after the name (arrow_drop_down, drawn: no font has it) */
 			static lv_point_precise_t v[3];
 			v[0] = (lv_point_precise_t){0, 0}, v[1] = (lv_point_precise_t){ri(PB(4)), ri(PB(4))};

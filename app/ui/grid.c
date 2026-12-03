@@ -534,6 +534,9 @@ static const char *act_group(int k)
 		if (!strcmp(cmdr_car_acts[k].group, was[j][0])) return was[j][1];
 	return cmdr_car_acts[k].group;
 }
+/* a button's icon (car_icons_gen.h, the app's kActionIcons), alone on the card: its size, held to the [room] over its
+ * state (the 2x2 alone bigger) */
+static float act_icon_d(gsz_t z, float room) { return fminf(GG.ch * (z.h == 2 ? 0.7f : 0.44f), room); }
 static bool act_multi(int r) { return r >= 0 && (act_rules[r].how == AR_OPT || act_rules[r].how == AR_MASSAGE_L || act_rules[r].how == AR_MASSAGE_R); }
 static int act_rule(int k)
 {
@@ -704,55 +707,31 @@ static void gw_build(int i)
 	}
 	case GW_ACT: {
 		const cmdr_car_act *a = &cmdr_car_acts[g->arg[0]];
-		char two[96];
 		fill(c, GRID_CTL);
 		pressed_look(c, 0x40FFFFFF);
 		gv[i].rule = (int8_t)act_rule(g->arg[0]), gv[i].pend = false;
-		if (z.w == 1) {
-			two_lines(a->name, two, sizeof two);
-			float sh = 0.2f; /* its two lines held to the card: smaller, never a word broken ("Recirculation Toggle") */
-			for (; sh > 0.11f; sh -= 0.01f) {
-				lv_point_t sz;
-				lv_text_get_size(&sz, two, gf(MEDIUM, sh), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-				if (sz.x <= W - p * 1.4f) break;
-			}
-			gv[i].t[0] = glabel(c, MEDIUM, sh, WHITE);
-			lv_label_set_text(gv[i].t[0], two);
-			lv_obj_set_style_text_align(gv[i].t[0], LV_TEXT_ALIGN_CENTER, 0);
-			lv_obj_set_width(gv[i].t[0], ri(W - p));
-			lv_label_set_long_mode(gv[i].t[0], LV_LABEL_LONG_MODE_WRAP);
-			align(gv[i].t[0], LV_ALIGN_CENTER, 0, gv[i].rule >= 0 ? ri(GG.ch * 0.02f) : ri(GG.ch * 0.06f)); /* (its group over it,
-			                                                                                              * its state under it) */
-			gv[i].t[1] = gcap_in(label(c, gf_min(MEDIUM, 0.12f, 13), W54), W - p, true); /* (what it is part of: "Toggle FL") */
-			lv_label_set_text(gv[i].t[1], gupper(act_group(g->arg[0])));
-			align(gv[i].t[1], LV_ALIGN_TOP_MID, 0, ri(p * 0.8f));
-		} else {
-			gv[i].t[0] = gcap(c);
-			lv_label_set_text(gv[i].t[0], gupper(act_group(g->arg[0])));
-			align(gv[i].t[0], LV_ALIGN_TOP_LEFT, ri(p), ri(p));
-			/* (the 2x1: under its group, two lines at most with its state under them) */
-			gv[i].t[1] = glabel(c, MEDIUM, z.h == 2 ? 0.26f : 0.2f, WHITE);
-			lv_label_set_text(gv[i].t[1], a->name);
-			lv_obj_set_width(gv[i].t[1], ri(W - 2 * p));
-			lv_label_set_long_mode(gv[i].t[1], LV_LABEL_LONG_MODE_WRAP);
-			bool top = z.h == 1 || a->n > 1;
-			align(gv[i].t[1], top ? LV_ALIGN_TOP_LEFT : LV_ALIGN_LEFT_MID, ri(p),
-			      top ? ri(p + GG.ch * (z.h == 1 ? 0.19f : 0.16f)) : gv[i].rule >= 0 ? -ri(GG.ch * 0.04f) : ri(GG.ch * 0.05f));
-			if (z.h == 2 && a->n > 1) { /* its options as buttons, in one row, big enough for a finger on the move */
-				int n = a->n < 4 ? a->n : 4;
-				float g8 = p * 0.6f, bw = (W - 2 * p - (n - 1) * g8) / n, bh = GG.ch * 0.45f;
-				for (int j = 0; j < n; j++) {
-					const char *w = cmdr_car_words[a->first + j];
-					const char *colon = strstr(w, ": ");
-					gv[i].t[2 + j] = gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, colon ? colon + 2 : w);
-				}
+		/* its options as buttons, in one row, big enough for a finger on the move (the 2x2) */
+		bool opts = z.h == 2 && a->n > 1;
+		float bh = GG.ch * 0.45f;
+		if (opts) {
+			int n = a->n < 4 ? a->n : 4;
+			float g8 = p * 0.6f, bw = (W - 2 * p - (n - 1) * g8) / n;
+			for (int j = 0; j < n; j++) {
+				const char *w = cmdr_car_words[a->first + j];
+				const char *colon = strstr(w, ": ");
+				gv[i].t[2 + j] = gopt(c, i, j, p + j * (bw + g8), H - p - bh, bw, bh, colon ? colon + 2 : w);
 			}
 		}
-		if (gv[i].rule >= 0 && !(act_multi(gv[i].rule) && gv[i].t[2] && a->n <= 4)) { /* its state under its name, at one place whatever
-			* lines the name takes: a dash (on / off), or a word (one of more states; the 2x2's choices show it themselves) */
-			bool mid = z.h == 1; /* (the 1x1 and the long 2x1: centred) */
-			lv_align_t at = mid ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_BOTTOM_LEFT;
-			int32_t x = mid ? 0 : ri(p), y = -ri(gv[i].t[2] ? p * 1.6f + GG.ch * 0.45f : p * 1.1f);
+		/* its icon alone (the name is the car panel's and the picker's: here it never fits, nor loops): in the middle of
+		 * what is over its state, or over its choices */
+		bool st = gv[i].rule >= 0 && !(act_multi(gv[i].rule) && opts && a->n <= 4);
+		float bot = opts ? p * 1.6f + bh : st ? p * 1.1f + GG.ch * 0.14f : p, top = st || opts ? p : bot;
+		float d = act_icon_d(z, H - top - bot);
+		align(icon_px(c, car_act_icon[g->arg[0]], WHITE, d), LV_ALIGN_TOP_MID, 0, ri(top + (H - top - bot - d) / 2));
+		if (gv[i].rule >= 0 && !(act_multi(gv[i].rule) && gv[i].t[2] && a->n <= 4)) { /* its state under its icon: a dash (on / off), or a
+			* word (one of more states; the 2x2's choices show it themselves) */
+			lv_align_t at = LV_ALIGN_BOTTOM_MID; /* (under its icon, centred, at every size) */
+			int32_t x = 0, y = -ri(gv[i].t[2] ? p * 1.6f + GG.ch * 0.45f : p * 1.1f);
 			if (act_multi(gv[i].rule)) {
 				gv[i].t[6] = label(c, gf_min(MEDIUM, 0.16f, 15), ACCENT);
 				lv_label_set_text(gv[i].t[6], "");
@@ -1295,7 +1274,7 @@ static void gw_set(int i, const dash_state_t *s)
 		gbar_set(gv[i].bar, isnan(v) ? NAN : v, 1, col, flow(st));
 		break;
 	}
-	case GW_ACT: { /* its state under its name: the dash grey (off) or blue (on); a word in blue for one of more states;
+	case GW_ACT: { /* its state under its icon: the dash grey (off) or blue (on); a word in blue for one of more states;
 	               * a choice's word blue at the car's; its press out: the accent edge. No fill: nothing bright at night */
 		const cmdr_car_act *a = &cmdr_car_acts[g->arg[0]];
 		int r = gv[i].rule;
@@ -1311,9 +1290,9 @@ static void gw_set(int i, const dash_state_t *s)
 			lv_obj_set_style_arc_opa(sp, LV_OPA_TRANSP, LV_PART_MAIN);
 			lv_obj_set_style_arc_color(sp, rgb(ACCENT), LV_PART_INDICATOR);
 			lv_obj_set_clickable(sp, false);
-			bool mid = z.h == 1; /* (as the dash: centred on the 1x1 and the 2x1; its middle on the dash's) */
+			/* (as the dash: centred under the icon; its middle on the dash's) */
 			float y = (gv[i].t[2] ? p * 1.6f + GG.ch * 0.45f : p * 1.1f) - (d - dash) / 2;
-			align(sp, mid ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_BOTTOM_LEFT, mid ? 0 : ri(p), -ri(y));
+			align(sp, LV_ALIGN_BOTTOM_MID, 0, -ri(y));
 		} else if (!gv[i].pend && gv[i].t[7]) {
 			lv_obj_delete(gv[i].t[7]), gv[i].t[7] = NULL;
 		}
@@ -1690,6 +1669,7 @@ static int grid_pick_t = -1, grid_pick_g = -1, grid_pick_slot = -1; /* adding or
                                                                        * combo's slot (-1: a new widget) */
 static int pick_list[200];
 static const char *pick_words[200];
+static const lv_image_dsc_t *pick_ic[200]; /* a row's icon beside its word (the buttons' list): grid_picker clears it */
 static char pick_buf[200][64];
 static void grid_toolbar(bool on);
 static void pick_group(int t);
@@ -2067,14 +2047,18 @@ static void grid_picker(const char *title, int n, const char *const *words, void
 		lv_obj_set_size(r, LV_PCT(100), ri(head ? row * 0.8f : row));
 		lv_obj_t *l = label(r, head ? gf_min(MEDIUM, 0.13f, 15) : gf_min(REGULAR, 0.17f, 17), head ? M3_PRIMARY : red ? ALERT : M3_ON_SURFACE);
 		lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-		lv_obj_set_width(l, ri(colw - row * 0.5f));
+		const lv_image_dsc_t *ic = words == pick_words ? pick_ic[k] : NULL; /* (a button: its icon, then its name) */
+		float lx = row * 0.3f + (ic ? row * 0.55f : 0);
+		if (ic) align(icon_px(r, ic, M3_ON_SURFACE, row * 0.45f), LV_ALIGN_LEFT_MID, ri(row * 0.3f), 0);
+		lv_obj_set_width(l, ri(colw - lx - row * 0.2f));
 		lv_label_set_text(l, words[k] + (head || red));
-		align(l, LV_ALIGN_LEFT_MID, ri(row * 0.3f), 0);
+		align(l, LV_ALIGN_LEFT_MID, ri(lx), 0);
 		lv_obj_set_style_radius(r, ri(row * 0.25f), 0);
 		if (!head) fill(r, 0xFF38363Eu), tappable(r, gp_pick, k, 0), pressed_look(r, 0x40E6E0E9);
 		if (!head && words[0][0] != LD_HEAD[0]) col = NULL; /* (no headings: the next row is a cell of its own) */
 	}
 	gp_cb = cb;
+	memset(pick_ic, 0, sizeof pick_ic); /* (the next list sets its own, or has none) */
 	lv_obj_update_layout(body);
 	float bh = fminf(lv_obj_get_height(body), H - top - pad * 0.5f), ph = top + bh + pad;
 	lv_obj_set_height(body, ri(bh));
@@ -2118,7 +2102,7 @@ static void pick_in_group(int k)
 	} else {
 		const char *gname = cmdr_car_acts[grp].group;
 		for (int a = 0; a < cmdr_car_act_count && n < 200; a++)
-			if (!strcmp(cmdr_car_acts[a].group, gname)) pick_words[n] = cmdr_car_acts[a].name, pick_list[n++] = a;
+			if (!strcmp(cmdr_car_acts[a].group, gname)) pick_ic[n] = car_act_icon[a], pick_words[n] = cmdr_car_acts[a].name, pick_list[n++] = a;
 		grid_picker(act_group(grp), n, pick_words, pick_one);
 	}
 }

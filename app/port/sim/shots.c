@@ -199,6 +199,17 @@ static lv_obj_t *find_shown_label(lv_obj_t *o, const char *text)
 	}
 	return NULL;
 }
+/* The object holding a shown image of [icon] (a button's card, a chip), or NULL: hidden pages left out. */
+static lv_obj_t *shown_with(lv_obj_t *o, const lv_image_dsc_t *icon)
+{
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+		lv_obj_t *c = lv_obj_get_child(o, i), *f;
+		if (lv_obj_is_hidden(c)) continue;
+		if (lv_obj_check_type(c, &lv_image_class) && lv_image_get_src(c) == icon) return o;
+		if ((f = shown_with(c, icon))) return f;
+	}
+	return NULL;
+}
 /* The first chip (the left side's) showing [icon], or NULL. */
 static lv_obj_t *chip_with(lv_obj_t *o, const lv_image_dsc_t *icon)
 {
@@ -330,7 +341,7 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "touch-car-panel-slots", &s, -1);
 		bad |= expect(tap_label(lv_layer_top(), "Left 2: Mirror tilt"), "in place of the mirror's button");
 		bad |= shot(d, out, "touch-slot-glovebox", &s, DASH_VIEW_DASH);
-		bad |= expect(find_label(lv_screen_active(), "Glovebox") != NULL, "the dash: the glovebox in the mirror's place");
+		bad |= expect(shown_with(lv_screen_active(), &ic_a_glovebox) != NULL, "the dash: the glovebox in the mirror's place");
 		dash_ui_show(DASH_VIEW_CAR_PANEL);
 		clock_ms += 600;
 		bad |= expect(tap_label(lv_screen_active(), "Restore default buttons"), "the dash's own buttons back");
@@ -960,9 +971,9 @@ int main(int argc, char **argv)
 				tap_label(lv_layer_top(), "Undo");
 				bad |= shot(d, out, "grid-handle-left-undone", &s, -1);
 			}
-			lv_obj_t *lk = find_shown_label(gr, "Lock");
+			lv_obj_t *lk = shown_with(gr, &ic_a_lock); /* (a button shows its icon alone) */
 			lv_area_t l = {0};
-			if (lk) lv_obj_get_coords(lv_obj_get_parent(lk), &l);
+			if (lk) lv_obj_get_coords(lk, &l);
 			clock_ms += 800;
 			finger_at = (lv_point_t){(l.x1 + l.x2) / 2, (l.y1 + l.y2) / 2}, finger_down = true; /* down on Lock */
 			lv_indev_read(finger);
@@ -1068,6 +1079,17 @@ int main(int argc, char **argv)
 				saves = 0;
 				bad |= expect(tap_label(lv_layer_top(), "Range") && saves >= 1 && strstr(saved.grid, ":range"),
 					      "the battery's figures: the range added");
+				clock_ms += 800; /* the buttons' list: each with its icon and its name (on the grid: the icon alone) */
+				tap_label(lv_layer_top(), "Add widget");
+				clock_ms += 800;
+				bad |= expect(tap_label(lv_layer_top(), "Buttons…"), "the add list: the buttons");
+				clock_ms += 800;
+				bad |= expect(tap_label(lv_layer_top(), "Climate"), "the buttons: the climate's");
+				bad |= shot(d, out, "grid-add-buttons", &s, -1);
+				bad |= expect(find_shown_label(lv_layer_top(), "Defog/Defrost") && shown_with(lv_layer_top(), &ic_a_defrost),
+					      "the buttons' list: a name with its icon");
+				clock_ms += 800;
+				touch(2, 2, 60); /* (closed: a tap off it) */
 				remove(up); /* the stop gone through */
 				clock_ms += 800;
 				bad |= expect(tap_label(lv_layer_top(), "Done"), "the edit mode: Done");

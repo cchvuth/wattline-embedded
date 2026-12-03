@@ -67,6 +67,9 @@ final icons = <(String, Widget Function(double), double, double)>[
     ('i_p_$n', (s) => Icon(i, size: s, color: Colors.white), 18, px * S('panel')),
   for (final (n, i) in [('back', Icons.arrow_back), ('close', Icons.close), ('delete', Icons.delete_outline)])
     ('i_p_$n', (s) => Icon(i, size: s, color: Colors.white), 24, px * S('panel')),
+  // Each car action's icon (car_actions.dart icon:, glyphs.dart kActionIcons): the grid's buttons and the car panel's,
+  // drawn smaller there by scale
+  for (final n in kActionIcons.keys) ('i_a_$n', (s) => ActionIcon(n, size: s, color: Colors.white), 24, px * S('panel')),
 ];
 
 final cars = {'y': Car.modelY7, 'yl': Car.modelYL, 'three': Car.model3};

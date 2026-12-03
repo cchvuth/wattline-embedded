@@ -44,6 +44,8 @@ build/car_actions_gen.h: tools/gen_car_actions.py $(wildcard $(WATTLINE)/lib/car
 	@if [ -f $(WATTLINE)/lib/car_actions.dart ]; then python3 -I tools/gen_car_actions.py $(WATTLINE) build; \
 	else test -s $@ || { echo "car actions: no $@ and no Flutter app at $(WATTLINE) (it is committed: git checkout app/$@)"; exit 1; }; \
 	echo "car actions: the committed $@ (no Flutter app at $(WATTLINE))"; touch $@; fi
+build/car_icons_gen.h: build/car_actions_gen.h   # (the same run writes it)
+	@test -s $@ || { echo "car actions: no $@ (it is committed: git checkout app/$@)"; exit 1; }
 
 # --- host (Mac): LVGL and UI objects shared with ui.mk (same flags, same $(BUILD)/host/), the app's with sanitizers
 HOST_CC ?= cc
@@ -55,7 +57,7 @@ $(BUILD)/host/%.o: %.c port/sim/lv_conf.h ui/conf/lv_conf.h port/linux/lv_conf.h
 $(BUILD)/host/ui/%.o: HOST_CFLAGS += $(WARN)
 # the UI's own headers (and the grid, built inside dash_ui.c): a change there rebuilds what reads them
 $(BUILD)/host/ui/dash_ui.o $(BUILD)/arm-ui/ui/dash_ui.o: ui/dash_state.h ui/dash_ui.h ui/project_region.h core/bt_stats.h ui/grid.c
-$(BUILD)/host/ui/dash_ui.o: ui/dash_ui.h ui/dash_state.h ui/project_region.h $(UI_GEN)/assets.h $(UI_GEN)/aa_icon.h core/cmdr_msg.h build/car_actions_gen.h
+$(BUILD)/host/ui/dash_ui.o: ui/dash_ui.h ui/dash_state.h ui/project_region.h $(UI_GEN)/assets.h $(UI_GEN)/aa_icon.h core/cmdr_msg.h build/car_actions_gen.h build/car_icons_gen.h
 SAN := -fsanitize=address,undefined
 HOST_GIO_C = $(if $(CMDR_DEFS),$(shell pkg-config --cflags gio-2.0))
 HOST_GIO_L = $(if $(CMDR_DEFS),$(shell pkg-config --libs gio-2.0))
@@ -79,7 +81,7 @@ ARM_LIBS := -lm -lpthread
 $(BUILD)/arm-ui/%.o: %.c ui/conf/lv_conf.h port/linux/lv_conf.h
 	@mkdir -p $(dir $@); $(ARM_CC) $(ARM_CFLAGS) $(DEVICE_CPU) $(DEV_FLAGS) -c $< -o $@
 $(BUILD)/arm-ui/ui/%.o: ARM_CFLAGS += $(WARN)
-$(BUILD)/arm-ui/ui/dash_ui.o: ui/dash_ui.h ui/dash_state.h ui/project_region.h $(UI_GEN)/assets.h $(UI_GEN)/aa_icon.h core/cmdr_msg.h build/car_actions_gen.h
+$(BUILD)/arm-ui/ui/dash_ui.o: ui/dash_ui.h ui/dash_state.h ui/project_region.h $(UI_GEN)/assets.h $(UI_GEN)/aa_icon.h core/cmdr_msg.h build/car_actions_gen.h build/car_icons_gen.h
 # the toolchain's own pkg-config, beside its gcc (Buildroot's host/bin)
 ARM_PKG_CONFIG ?= $(dir $(lastword $(ARM_CC)))pkg-config
 ARM_GIO_C = $(if $(CMDR_DEFS),$(shell $(ARM_PKG_CONFIG) --cflags gio-2.0))
