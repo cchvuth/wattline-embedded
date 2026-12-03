@@ -1692,6 +1692,8 @@ static void gedge(int i)
 }
 
 /* ---- pages, building, showing ---- */
+static int sit_pg; /* the page automation's page, waiting to be shown (1..8; 0 none) */
+static uint32_t sit_pg_at;
 static void grid_show_page(int p)
 {
 	grid_at = p < 0 ? 0 : p >= grid_pages ? grid_pages - 1 : p;
@@ -1781,7 +1783,8 @@ static void grid_swipe(lv_event_t *e)
 	if (grid_edit && (drag_i >= 0 || resize_i >= 0)) return; /* the edit mode: a finger on a card or its handle turns no page */
 	if (gpj) return;                      /* the phone's picture on this page: kept in view (a swipe over it is the phone's) */
 	lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
-	if (d == LV_DIR_LEFT || d == LV_DIR_RIGHT) grid_swiped_at = lv_tick_get() | 1;
+	if (d == LV_DIR_LEFT || d == LV_DIR_RIGHT) grid_swiped_at = lv_tick_get() | 1, sit_pg = 0; /* (the driver's page: the
+	                                                                                            * automation's waiting one dropped) */
 	if (d == LV_DIR_LEFT && grid_at + 1 < grid_pages) grid_show_page(grid_at + 1);
 	else if (d == LV_DIR_RIGHT && grid_at > 0) grid_show_page(grid_at - 1);
 }
@@ -2521,10 +2524,14 @@ static void grid_set(const dash_state_t *s)
 		static bool sit_ready;
 		if (!sit_ready) bt_sit_init(&sit), sit_ready = true;
 		int now_sit = bt_situation(&sit, s->gs, s->live, lv_tick_get());
-		int pg = now_sit >= 0 ? ST.grid_auto[now_sit] : 0;
-		if (pg >= 1 && pg <= grid_pages && pg - 1 != grid_at && !grid_edit && drag_i < 0 && resize_i < 0 && !gpj &&
-		    !overlay_open() && !finger_down()) /* (the phone's picture in a widget stays: its page held, as a swipe is) */
-			grid_show_page(pg - 1);
+		/* the page waits (10 s at most) for no finger and no menu; dropped as the driver turns a page (grid_swipe), in the
+		 * edit mode, or with the phone's picture in a widget (its page held, as a swipe is) */
+		if (now_sit >= 0) sit_pg = ST.grid_auto[now_sit], sit_pg_at = lv_tick_get();
+		if (sit_pg && (gpj || grid_edit || lv_tick_elaps(sit_pg_at) > 10000)) sit_pg = 0;
+		if (sit_pg >= 1 && drag_i < 0 && resize_i < 0 && !overlay_open() && !finger_down()) {
+			if (sit_pg <= grid_pages && sit_pg - 1 != grid_at) grid_show_page(sit_pg - 1);
+			sit_pg = 0;
+		}
 	}
 	if (grid_undo_l) text_color(grid_undo_l, grid_can_undo ? M3_ON_SURFACE : W38);
 	for (int i = 0; i < gw_n && grid_built[0]; i++) /* (a layout committed, not built yet: its list over the old cards) */

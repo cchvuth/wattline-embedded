@@ -867,6 +867,19 @@ int main(int argc, char **argv)
 			clock_ms += 10500;
 			bad |= shot(d, out, "grid-auto-charge", &s, -1);
 			bad |= expect(find_shown_label(dash_ui_grid(), "BATTERY HEATING") != NULL, "page automation: charging, page 3");
+			if (finger) { /* settled under a resting finger: held until it lifts, then shown */
+				s.gs[BS_GEAR] = 'D', s.gs[BS_POWER] = 0;
+				finger_at = (lv_point_t){W / 2, H / 2}, finger_down = true;
+				lv_indev_read(finger);
+				bad |= shot(d, out, "grid-auto-held0", &s, -1);
+				clock_ms += 2500;
+				bad |= shot(d, out, "grid-auto-held", &s, -1);
+				bad |= expect(find_shown_label(dash_ui_grid(), "BATTERY HEATING") != NULL, "page automation: held under a finger");
+				finger_down = false;
+				lv_indev_read(finger);
+				bad |= shot(d, out, "grid-auto-lifted", &s, -1);
+				bad |= expect(find_shown_label(dash_ui_grid(), "km/h") != NULL, "page automation: shown once the finger lifts");
+			}
 			s.gs[BS_GEAR] = g0, s.gs[BS_POWER] = p0, s.live = l0;
 			for (int k = 0; k < 3; k++) clock_ms += 800, swipe(W / 4, H / 2, W * 3 / 4, H / 2);
 		}
