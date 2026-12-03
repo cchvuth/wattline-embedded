@@ -453,7 +453,7 @@ static void aa_place(int car_x, int y)
 /* left: lights row, the car */
 static lv_obj_t *lights_row;
 static struct {
-	lv_obj_t *grp, *frame, *car, *seat[DS_SEAT_COUNT], *drl, *drl_glow, *light[12], *tyre[4], *psi[4], *pill[3],
+	lv_obj_t *grp, *frame, *car, *seat[DS_SEAT_COUNT], *drl, *drl_glow, *light[12], *tyre[4], *psi[4], *tyre_box[4], *pill[3],
 		*pill_t[3], *pill_fan[3];
 	float x, y, w, h;  /* the car picture on screen */
 	float ox, oy;      /* the picture in the group, which reaches past it for the beams and glows */
@@ -1877,6 +1877,9 @@ static void cabin_build(int type)
 	for (int i = L_FRONT_DRL; i <= L_TURN_R; i++) cab.light[i] = layer_img(&p->light[i]);
 	/* tyres: the psi on the body over each wheel */
 	for (int i = 0; i < 4; i++) {
+		cab.tyre_box[i] = box(cab.grp); /* a dark pill under the pair, as the rows' air */
+		fill(cab.tyre_box[i], 0x8A000000);
+		lv_obj_set_style_radius(cab.tyre_box[i], ri(cb(6)), 0);
 		cab.tyre[i] = label(cab.grp, font_px(BOLD, ri(cb(14))), WHITE);
 		cab.psi[i] = label(cab.grp, font_px(REGULAR, ri(cb(9))), W60);
 		lv_label_set_text(cab.psi[i], "psi");
@@ -1957,6 +1960,11 @@ static void set_cabin(const dash_state_t *s, float cx, float top)
 		float gw = lv_obj_get_style_width(cab.grp, 0);
 		put_text(cab.tyre[i], 1, cab.ox + bx + bw / 2, cab.oy + y0 + baseline_in(f1, 1.1f), gw);
 		put_text(cab.psi[i], 1, cab.ox + bx + bw / 2, cab.oy + y0 + h1 + baseline_in(f2, 1.0f), gw);
+		lv_point_t a, b; /* the pill: round the wider of the two, 5 dp either side, 1 dp above and below */
+		lv_text_get_size(&a, lv_label_get_text(cab.tyre[i]), f1, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lv_text_get_size(&b, lv_label_get_text(cab.psi[i]), f2, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		float tw = (a.x > b.x ? a.x : b.x) + 2 * cb(5);
+		place(cab.tyre_box[i], cab.ox + bx + bw / 2 - tw / 2, cab.oy + y0 - cb(1), tw, h1 + h2 + 2 * cb(1));
 	}
 	/* each row's air and fan on a dark pill, centred on its seats; a row with a seat unbuckled leaves the red in view */
 	for (int r = 0; r < 3; r++) {
