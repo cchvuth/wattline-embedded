@@ -837,6 +837,9 @@ static void test_dial_pause(void) {   // a Bluetooth dial pauses the WiFi stream
   C.charge_ac_on = 1, C.p.line_at = now - 5000;   // plugged in: held too (its line frame 5 s old)
   CHECK(car_plugged(&C, now));
   link_dial(&L, false, true, now);
+  CHECK(car_plugged(&C, now) && car_display_brightness(&C, now) == b);   // back: held until fresh frames can come
+  now += 2000;
+  CHECK(!car_plugged(&C, now));
   run(6000);
   link_disconnect(&L, now);
 }

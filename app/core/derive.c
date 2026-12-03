@@ -82,7 +82,8 @@ void car_set_steer(car_t *c, double v, int64_t now) {
 }
 
 // (the stream paused for a Bluetooth dial: held, as the brightness)
-bool car_plugged(const car_t *c, int64_t now) { return c->charge_ac_on == 1 && (c->wifi_paused || now - c->p.line_at < 2000); }
+static bool held(const car_t *c, int64_t now) { return c->wifi_paused || now < c->p.held_until; }   // (and its fresh frames' time after)
+bool car_plugged(const car_t *c, int64_t now) { return c->charge_ac_on == 1 && (held(c, now) || now - c->p.line_at < 2000); }
 double car_wall_max_kw(const car_t *c) {
   if (!c->p.phases || isnan(c->charge_line_v) || isnan(c->charge_limit_a)) return NUL;
   return c->charge_line_v * c->charge_limit_a * c->p.phases / 1000;
@@ -618,7 +619,7 @@ double car_display_brightness(const car_t *c, int64_t now) {
   // pushed on a change: any age while the session is up, also once WiFi went live, until its own 0x273 replaces it
   // (else the lamps' day level would flash in between)
   if (c->p.bright_bt) return c->p.bt_up ? v : NUL;
-  if (c->wifi_paused) return v;   // the stream paused for a Bluetooth dial: held, not the lamps' level for a moment
+  if (held(c, now)) return v;   // the stream paused for a Bluetooth dial: held, not the lamps' level for a moment
   return now >= c->p.bright_at && now - c->p.bright_at <= c->cfg.bright_stale_ms ? v : NUL;
 }
 

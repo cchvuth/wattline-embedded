@@ -92,6 +92,7 @@ typedef struct {
     bool car_kph_known;         // ... and the car has said it (now, or before: the dash keeps it): until then no speed
                                 // is converted (main.dart _fromCar), or a guess would turn a right number wrong
     int64_t bright_at;          // display_brightness's last write
+    int64_t held_until;         // the stream back from a Bluetooth dial's pause: the held values hold until then
     int64_t bright_can_at;      // the last 0x273 frame's (the car's own word on it over WiFi; Bluetooth never moves it)
     bool bright_bt;             // ... and it came from the Commander (pushed on a change: no age limit)
     int64_t bt_bright_bad;      // field 24 seen out of 0..100 (unit unverified): the raw value, for one log line; -1 none

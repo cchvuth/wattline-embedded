@@ -397,6 +397,7 @@ static void pause_stream(link_t *l, bool on, int64_t now) {
   l->streaming = false;                    // a new stream: its warm-up; quiet and lost count from now
   l->connected_at = l->ack_sub_at = now;
   l->speed_at = NEVER;                     // the pause is no gap in the stream
+  l->car->p.held_until = now + 2000;       // the held values until the stream's fresh frames have come
   subscribe(l);
 }
 

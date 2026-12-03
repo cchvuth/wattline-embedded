@@ -8,7 +8,7 @@ bool cmdr_hook_start(const conf_t *cf, int wifi_first);   // false: no system bu
 void cmdr_hook_wifi_first(int on);
 void cmdr_hook_fields(const uint8_t *f, size_t n);   // the Bluetooth grid's fields now (sent on change), n 0 none
 int64_t cmdr_hook_settle_until(void);
-bool cmdr_hook_aside_pending(int64_t now);  // a step-aside asked, not yet answered (capped at 20 s)       // when the last step-aside's settle ends (0: none)          // the settings' switch: Bluetooth waits for the WiFi stream
+bool cmdr_hook_aside_pending(int64_t now);  // a step-aside asked, not yet answered (capped at 60 s: a dial blocks ~50 s)
 void cmdr_hook_stop(void);
 int cmdr_hook_fd(void);                    // in the poll set; -1 none
 void cmdr_hook_step_aside(void);           // before each WiFi hello (main.dart beforeStream)
