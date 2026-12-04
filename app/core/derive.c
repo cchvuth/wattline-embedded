@@ -137,6 +137,12 @@ static void flasher(car_t *c, int lit, int64_t now) {
 
 static void pack_heat(car_t *c) { c->pack_heating = c->p.heat_motors || c->p.heat_pump || c->p.heat_nav; }
 
+// The hands-on level; its warning's start kept (the countdown to the chime counts from it).
+static void hands(car_t *c, int v, int64_t now) {
+  if (v == 3 && c->hands_on != 3) c->p.nag_at = now;
+  c->hands_on = v;
+}
+
 void car_frame(car_t *c, uint16_t id, uint8_t bus, const uint8_t *d, uint8_t len, int64_t now) {
   if (id == 0x185) {   // all four wheels each frame: none is no reading, never the last one frozen
     for (int i = 0; i < 4; i++) c->p.brake_nm[i] = c->brake_wheel_nm[i] = NUL;
@@ -326,7 +332,7 @@ void car_frame(car_t *c, uint16_t id, uint8_t bus, const uint8_t *d, uint8_t len
       c->fan2 = !c->p.climate_on ? "OFF" : f == 0 ? (a ? a : "AUTO") : LUT(kFan2, f);
       break;
     }
-    case SIG_handsOn: c->hands_on = v == 15 ? -1 : ri(v); break;
+    case SIG_handsOn: hands(c, v == 15 ? -1 : ri(v), now); break;
     case SIG_cruiseState: { int m = ri(v); c->p.cruise_on = m == 2 || m == 3 || m == 4; break; }
     case SIG_cruiseSet: c->p.cruise_raw = v; break;
     case SIG_cruiseKph: {   // after the state and the speed: in the display's unit
@@ -533,7 +539,7 @@ void car_apply_bt(car_t *c, int64_t now) {
   if (at(c, 32, &v)) c->regen_max_kw = v * 0.01;
   if (zz(c, 42, &v)) c->pack_temp_c = v * 0.5;
   if (at(c, 49, &v)) c->pack_heating = v == 1;
-  if (at(c, 108, &v)) c->hands_on = v == 15 ? -1 : (int)v;
+  if (at(c, 108, &v)) hands(c, v == 15 ? -1 : (int)v, now);
   // The tyres: 0x25A's own byte, 0.025 bar a step (2.9 bar reads 116; taken as millibar, it showed 2 psi on every tyre),
   // 255 none; millibar, should a Commander send that (2000 and up, never a byte); 0 is no reading
   for (int w = 0; w < 4; w++)

@@ -467,7 +467,8 @@ static lv_obj_t *no_route; /* basic's route card with no route: the app's NO ROU
 
 /* the ring */
 static lv_obj_t *ring, *speed_l, *unit_l, *gear_l, *cue, *limit_sign, *limit_l, *rear_v, *rear_u, *front_v, *front_u;
-static lv_obj_t *ap_disc, *ap_glyph, *outside_l;
+static lv_obj_t *ap_disc, *ap_glyph, *ap_ring, *outside_l;
+static float ap_left; /* the nag's countdown ring: what is left of it (1 full), 0 none */
 static lv_timer_t *ap_blink;
 
 /* the energy column */
@@ -1236,6 +1237,27 @@ static void strike_draw(lv_event_t *e)
 	line(layer, x0, y0, x1, y1, disc, s * 0.17f, true);
 	line(layer, x0, y0, x1, y1, WHITE, s * 0.07f, true);
 }
+/* The hands-on warning's countdown round the disc, as a link's (link_ring_draw), in the warning's amber: its own object,
+ * so the disc's blink leaves it steady. */
+static void ap_ring_draw(lv_event_t *e)
+{
+	if (ap_left <= 0) return;
+	lv_area_t a;
+	lv_obj_get_coords(lv_event_get_target(e), &a);
+	lv_draw_arc_dsc_t d;
+	lv_draw_arc_dsc_init(&d);
+	d.center.x = (a.x1 + a.x2 + 1) / 2;
+	d.center.y = (a.y1 + a.y2 + 1) / 2;
+	d.color = rgb(WARN);
+	float r = PR(15) + PR(3.5);
+	d.width = ri(PR(2)), d.radius = ri(r + PR(1)), d.opa = (lv_opa_t)(255 * 0.18f);
+	d.start_angle = 0, d.end_angle = 360;
+	lv_draw_arc(lv_event_get_layer(e), &d);
+	d.width = ri(PR(2.5)), d.radius = ri(r + PR(1.25)), d.opa = LV_OPA_COVER, d.rounded = 1;
+	d.start_angle = 270, d.end_angle = (270 + ri(360 * ap_left)) % 360;
+	if (ap_left >= 1) d.start_angle = 0, d.end_angle = 360;
+	lv_draw_arc(lv_event_get_layer(e), &d);
+}
 static void ap_blink_cb(lv_timer_t *t)
 {
 	(void)t;
@@ -1472,6 +1494,9 @@ void dash_ui_init(lv_obj_t *scr)
 	lv_obj_set_style_text_letter_space(rear_u, ri(px(0.5)), 0);
 	lv_obj_set_style_text_letter_space(front_u, ri(px(0.5)), 0);
 	lv_label_set_text(rear_u, "kW\nREAR");
+	ap_ring = box(root); /* under the disc, round it */
+	lv_obj_set_size(ap_ring, ri(PR(30 + 12)), ri(PR(30 + 12)));
+	lv_obj_add_event_cb(ap_ring, ap_ring_draw, LV_EVENT_DRAW_MAIN, NULL);
 	ap_disc = box(root);
 	lv_obj_set_size(ap_disc, ri(PR(30)), ri(PR(30)));
 	lv_obj_set_style_radius(ap_disc, LV_RADIUS_CIRCLE, 0);
@@ -2297,6 +2322,10 @@ static void set_ring(const dash_state_t *s)
 		icon_color(ap_glyph, disc == WARN ? BLACK : WHITE);
 		if (CHANGED(ap)) lv_obj_invalidate(ap_disc); /* the strike */
 	}
+	/* the warning's countdown: a quarter-second step (each a redraw of the ring alone) */
+	float left = disc && s->ap == AP_HOLD && s->ap_nag_ms > 0 ? ceilf(s->ap_nag_ms / 250.0f) * 250 / DASH_NAG_MS : 0;
+	show(ap_ring, left > 0);
+	if (left != ap_left) ap_left = left, lv_obj_invalidate(ap_ring);
 	if (flash) lv_timer_resume(ap_blink);
 	else {
 		lv_timer_pause(ap_blink);
@@ -2317,6 +2346,7 @@ static void ring_place(void)
 	float size = PR(30), d = G.r * (1 + 0.085f / 2) + size / 2 + PR(5), a = DEG(-38);
 	float x = G.cx + d * cosf(a), y = G.cy + d * sinf(a);
 	lv_obj_set_pos(ap_disc, ri(x - size / 2), ri(y - size / 2));
+	lv_obj_set_pos(ap_ring, ri(x - size / 2 - PR(6)), ri(y - size / 2 - PR(6)));
 	float right = G.cx - d * cosf(a) + size / 2 - PR(3);
 	const lv_font_t *f = lv_obj_get_style_text_font(outside_l, 0);
 	show(outside_l, true); /* the split hides it while unknown; the dash always shows it (a dash when unknown) */

@@ -54,7 +54,7 @@ static void highway_cruise(dash_state_t *s)
 	car(s);
 	s->speed = 108, s->gear = 'D', s->front_kw = 18, s->rear_kw = 24, s->pedal_pct = 0;
 	s->soc_pct = 71, s->range = 214 * 1.609344f, s->speed_limit = 110;
-	s->ap = AP_HOLD, s->cruise_set = 110, s->follow_gap = 3; /* AUTOPILOT, hands-on nag 3 */
+	s->ap = AP_HOLD, s->ap_nag_ms = 6500, s->cruise_set = 110, s->follow_gap = 3; /* AUTOPILOT, hands-on nag 3: its chime 6.5 s off */
 	s->low_beam = true, s->outside_c = 4.5f, s->pack_temp_c = 24;
 	s->draws = true, s->climate_kw = 1.7f, s->co2_ppm = 820;
 	s->lv_kw = 14.63f * 54.6f / 1000, s->other_kw = 3.4f - 1.7f - 14.63f * 54.6f / 1000; /* 3.4 kW besides the motors */

@@ -14,6 +14,8 @@ enum { DS_SEAT_D, DS_SEAT_P, DS_SEAT_2L, DS_SEAT_2C, DS_SEAT_2R, DS_SEAT_3L, DS_
 typedef enum { DS_SEAT_PLAIN, DS_SEAT_BUCKLED, DS_SEAT_UNBUCKLED } dash_seat_t; /* as the picture / green / red */
 
 /* The assist state on its disc by the ring (main.dart _autopilot). */
+/* The car's chime after its hands-on warning: not sent; 10 s as the owner set it (a countdown round the disc). */
+#define DASH_NAG_MS 10000
 typedef enum {
 	AP_NONE,
 	AP_READY,    /* grey wheel: ready, or just ended */
@@ -73,6 +75,7 @@ typedef struct {
 	float speed_limit;               /* NAN: blank sign */
 	dash_ap_t ap;
 	char ap_word[12];                /* its words, on a long press: "TACC", "HOLD WHEEL" ... */
+	int16_t ap_nag_ms;               /* the hands-on warning: ms to its chime as the car usually takes (DASH_NAG_MS), 0 none */
 	float cruise_set;                /* NAN: no cruise */
 	int8_t follow_gap;               /* -1: none */
 	bool washer_low;

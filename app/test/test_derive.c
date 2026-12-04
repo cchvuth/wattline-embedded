@@ -844,6 +844,22 @@ static void test_dial_pause(void) {   // a Bluetooth dial pauses the WiFi stream
   link_disconnect(&L, now);
 }
 
+static void test_nag(void) {   // the hands-on warning's start, kept for its countdown to the chime
+  car_t c; car_init(&c);
+  long long kv[][2] = {{108, 3}};
+  bt_map_t m = bt_of(kv, 1);
+  car_from_bt(&c, &m, 1000);
+  CHECK(c.hands_on == 3 && c.p.nag_at == 1000);
+  car_from_bt(&c, &m, 4000);
+  CHECK(c.p.nag_at == 1000);   // still the same warning
+  long long k0[][2] = {{108, 1}};
+  m = bt_of(k0, 1);
+  car_from_bt(&c, &m, 5000);
+  m = bt_of(kv, 1);
+  car_from_bt(&c, &m, 9000);
+  CHECK(c.p.nag_at == 9000);   // a new one
+}
+
 static void test_link(void) {
   fresh();   // 'a steady stream: polled ids come and go, the rest stay'
   link_connect(&L, now);
@@ -1095,6 +1111,7 @@ int main(void) {
   test_sparse();
   test_subscribe_list();
   test_link();
+  test_nag();
   test_dial_pause();
   {   // the grid's page automation: a situation once it has held (2 s; charging 10 s), said once
     float gs[BS_COUNT];

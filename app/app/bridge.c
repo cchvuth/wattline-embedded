@@ -145,6 +145,10 @@ void bridge_fill(dash_state_t *s, const car_t *c, const link_t *l, const bt_view
   s->speed_limit = live ? c->speed_limit : NAN;
   const char *word = NULL;
   s->ap = ap_of(c, live, &word);
+  if (s->ap == AP_HOLD) {   // the warning's countdown to the chime, from when it began
+    int64_t left = DASH_NAG_MS - (now - c->p.nag_at);
+    s->ap_nag_ms = left > 0 && left <= DASH_NAG_MS ? (int16_t)left : 0;
+  }
   text(s->ap_word, sizeof s->ap_word, word);
   s->cruise_set = c->cruise_set;
   s->follow_gap = (int8_t)c->follow_gap;
