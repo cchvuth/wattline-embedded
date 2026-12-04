@@ -3500,6 +3500,7 @@ static void set_project(const dash_state_t *s)
 	float bot_c = G.H - pj_bot() / 2;
 	bool ap_on = !lv_obj_is_hidden(ap_disc); /* set_ring showed it when there is an assist state */
 	lv_obj_set_pos(ap_disc, ri(sx + pad), ri(bot_c - PR(30) / 2)); /* hidden too: never shown back in the picture */
+	lv_obj_set_pos(ap_ring, ri(sx + pad - PR(6)), ri(bot_c - PR(30) / 2 - PR(6))); /* its countdown round it */
 	float info_x = sx + pad + (ap_on ? PR(30) + px(10) : 0);
 
 	part_t p[12];
@@ -4838,6 +4839,7 @@ void dash_ui_show(int v)
 		lv_obj_t *to = now_pj ? project : root;
 		if (G.phone && !now_pj) pj_parts(false);
 		lv_obj_set_parent(ring, to);
+		lv_obj_set_parent(ap_ring, to); /* under the disc, as on the dash */
 		lv_obj_set_parent(ap_disc, to);
 		lv_obj_set_parent(outside_l, to);
 		lv_obj_set_parent(link_w.box, to); /* the Wi-Fi / Bluetooth status: kept in the split, in the left strip */

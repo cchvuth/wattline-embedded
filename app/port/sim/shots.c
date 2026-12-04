@@ -398,6 +398,8 @@ int main(int argc, char **argv)
 #endif
 		s.blind_l = true, s.ind_r = true; /* a car in the left blind spot, the right indicator on */
 		bad |= shot(d, out, "project-blind", &s, DASH_VIEW_PROJECT);
+		{ dash_ap_t ap = s.ap; s.ap = AP_HOLD, s.ap_nag_ms = 6500; /* the hands-on countdown in the strip, round its disc */
+		  bad |= shot(d, out, "project-nag", &s, DASH_VIEW_PROJECT); s.ap = ap, s.ap_nag_ms = 0; }
 		s.blind_l = false, s.ind_r = false;
 		s.bt = BT_APPROVING; /* the approval's step in the split: on the dash's side, off the picture */
 		bad |= shot(d, out, "project-approval", &s, DASH_VIEW_PROJECT);
