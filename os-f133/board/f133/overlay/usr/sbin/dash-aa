@@ -83,8 +83,12 @@ station_off() {
 # The AP on $IFACE: wpa_supplicant's AP mode (no hostapd in this image), an instance of its own (control: /run/aa-ap),
 # up once it says so (<= 10 s); then its address and DHCP (busybox udhcpd). The lease table starts empty each time: a
 # phone can show a new random MAC per join, and a full table means no offer (AA stuck at "connecting").
+# ap_max_inactivity: a day, not hostapd's 5 minutes. Every 5 minutes it asks the driver how long each phone has been
+# quiet; the AIC8800 can answer "too long" for a phone streaming the whole time, and then a data poll whose answer it
+# never reports, so the phone was disassociated "due to inactivity" (and joined again at once): Android Auto dropped
+# every few minutes. A phone that is gone is still found within 6 s (aa: no byte for AA_SILENT_US) and the session ends.
 ap_up() {
-	( umask 077; printf 'ctrl_interface=/run/aa-ap\nap_isolate=1\nnetwork={\n\tmode=2\n\tssid=%s\n\tfrequency=5180\n\tkey_mgmt=WPA-PSK\n\tproto=RSN\n\tpairwise=CCMP\n\tgroup=CCMP\n\tpsk="%s"\n}\n' \
+	( umask 077; printf 'ctrl_interface=/run/aa-ap\nap_isolate=1\nnetwork={\n\tmode=2\n\tssid=%s\n\tfrequency=5180\n\tkey_mgmt=WPA-PSK\n\tproto=RSN\n\tpairwise=CCMP\n\tgroup=CCMP\n\tap_max_inactivity=86400\n\tpsk="%s"\n}\n' \
 		"$(printf %s "$SSID" | xxd -p | tr -d '\n')" "$PSK" > /run/aa-ap.conf )
 	( : > $LOG/aa-ap.log ) 2>/dev/null
 	wpa_supplicant -B -i "$IFACE" -D nl80211 -c /run/aa-ap.conf -P /run/aa-ap.pid -f $LOG/aa-ap.log || return 1
