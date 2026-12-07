@@ -14,8 +14,8 @@ enum { DS_SEAT_D, DS_SEAT_P, DS_SEAT_2L, DS_SEAT_2C, DS_SEAT_2R, DS_SEAT_3L, DS_
 typedef enum { DS_SEAT_PLAIN, DS_SEAT_BUCKLED, DS_SEAT_UNBUCKLED } dash_seat_t; /* as the picture / green / red */
 
 /* The assist state on its disc by the ring (main.dart _autopilot). */
-/* The car's chime after its hands-on warning: not sent; 10 s as the owner set it (a countdown round the disc). */
-#define DASH_NAG_MS 10000
+/* The car's chime after its hands-on warning: not sent; 15 s as the owner set it (a countdown round the disc). */
+#define DASH_NAG_MS 15000
 typedef enum {
 	AP_NONE,
 	AP_READY,    /* grey wheel: ready, or just ended */
