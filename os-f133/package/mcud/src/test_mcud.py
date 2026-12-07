@@ -284,6 +284,20 @@ def bt(p, m, sock, run_d):
     rm('dash-aa')
     assert sent(1.5) == [CB], 'the session stopped: Bluetooth not off'
     assert not drops(b'SV\r\n') and not drops(b'SW\r\n'), 'no session up: a phone dropped'
+    # The Android phone back as CarPlay starts (Bluetooth on at the start), its channel open before the marks: dropped
+    # once they come, and again 3 s on while it stays, not after its IA
+    touch('dash-aa.starting'); mcu.pump(0.8)
+    assert not drops(b'SW\r\n'), 'a session starting: a phone dropped before its mode is known'
+    mcu.got.clear(); touch('dash-aa.extra', 'dash-aa'); rm('dash-aa.starting'); mcu.pump(0.6)
+    assert CD in [x for _, x in mcu.got], 'CarPlay up with an Android phone already on: not dropped'
+    mcu.got.clear(); mcu.pump(1.5)
+    assert CD not in [x for _, x in mcu.got], 'dropped again within 3 s'
+    mcu.got.clear(); mcu.pump(2.0)
+    assert CD in [x for _, x in mcu.got], 'still on after 3 s: not dropped again'
+    mcu.send(frame(0xD4, b'IA\r\n')); mcu.got.clear(); mcu.pump(3.5)
+    assert CD not in [x for _, x in mcu.got], 'dropped after its IA'
+    rm('dash-aa', 'dash-aa.extra')
+    assert sent(1.5) == [CB], 'CarPlay stopped: Bluetooth not off'
     touch('dash-aa'); mcu.pump(0.8)
     mcu.send(frame(0xD4, b'IB\r\n')); mcu.pump(0.2)   # a phone connected: marked for dash-aa (no call needed)
     assert os.path.exists(os.path.join(run_d, 'mcud.phone')), 'IB: no mcud.phone'

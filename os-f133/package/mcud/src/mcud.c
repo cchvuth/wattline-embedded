@@ -232,6 +232,24 @@ static void bt_watch(int64_t now)
 	      "Bluetooth off (AT#CB): no session on");
 }
 
+// The other kind of phone for the session that is up (see the top): its channel c (AA or SV). The main mark first, then
+// the extra one: dash-aa writes the extra mark before the main one, so with the main mark there the extra one says the mode.
+static int wrong_kind(int c, const char **mode)
+{
+	const char *run = env_or("MCUD_RUN", "/run");
+	if (c == NONE || !there(run, "dash-aa")) return 0;
+	int extra = there(run, "dash-aa.extra");
+	*mode = extra ? "CarPlay" : "Android Auto";
+	return extra ? c == AA : c == SV;
+}
+static int64_t dropped_kind_at = -1;   // the last AT#CD for the other kind of phone (ms), -1 none since its IA
+static void drop_kind(int c, const char *mode, int64_t now)
+{
+	send_frame(F_AT, "AT#CD\r\n", 7);
+	dropped_kind_at = now;
+	logf_("%s on Bluetooth during %s: dropped (AT#CD)", c == AA ? "an Android phone" : "an iPhone", mode);
+}
+
 // a line from the MCU's Bluetooth
 static void mcu_line(const char *l)
 {
@@ -245,14 +263,8 @@ static void mcu_line(const char *l)
 		// The other kind of phone for the session that is up: dropped (AT#CD), so the MCU's one Bluetooth phone is
 		// the one the session wants. With CarPlay up (dash-aa's extra mark) an Android phone opening Android Auto's
 		// channel (SW); with Android Auto up, an iPhone opening iAP2 (SV). (It may dial back: dropped again each time.)
-		const char *run = env_or("MCUD_RUN", "/run");
-		int extra = there(run, "dash-aa.extra");
-		if (there(run, "dash-aa") && (extra ? c == AA : c == SV)) {
-			send_frame(F_AT, "AT#CD\r\n", 7);
-			logf_("%s connected during %s: dropped (AT#CD)", c == AA ? "an Android phone" : "an iPhone",
-			      extra ? "CarPlay" : "Android Auto");
-			goto out;
-		}
+		const char *mode;
+		if (wrong_kind(c, &mode)) { drop_kind(c, mode, ms()); goto out; }
 		// the channel announced again with no IA between (the phone closed and reopened it, its link up): a new
 		// opening, so the client holding the old one is closed and dials again; the same line twice within 2 s is the
 		// MCU repeating itself (it does, for other lines)
@@ -275,6 +287,7 @@ static void mcu_line(const char *l)
 		}
 	} else if (!strcmp(l, "IA")) {
 		no_phone();
+		dropped_kind_at = -1;
 		if (chan != NONE) logf_("data channel %s closed (HFP down)", chname[chan]);
 		close_channel();
 	}
@@ -475,6 +488,11 @@ int main(int argc, char **argv)
 		for (int i = 0; i < MAXC; i++)
 			if (cl[i].fd >= 0 && (pf[i + 2].revents & (POLLIN | POLLHUP | POLLERR)) && pf[i + 2].fd == cl[i].fd) client_in(&cl[i]);
 		bt_watch(now);
+		{   // a channel opened before the session was up (Bluetooth comes on at its start, the last phone with it):
+		    // the other kind dropped all the same, again every 3 s until its IA
+			const char *mode;
+			if (wrong_kind(chan, &mode) && (dropped_kind_at < 0 || now - dropped_kind_at >= 3000)) drop_kind(chan, mode, now);
+		}
 		if (oq_len && chan != NONE && now >= next_data) {   // one D6 frame per 10 ms
 			uint8_t f[DATA_MAX];
 			size_t k = oq_len < DATA_MAX ? oq_len : DATA_MAX;
