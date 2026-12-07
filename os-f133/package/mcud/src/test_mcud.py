@@ -3,7 +3,8 @@
 data channels opened by SW/SV and closed by IA, 240-byte paced frames towards the phone, clients that stop reading
 dropped while the others are served, the release on SIGUSR1, that a phone's address never reaches the log, and the
 MCU's Bluetooth: on (AT#CA) with a session on or starting, off (AT#CB) without one, a client's AT#CB always refused;
-off while a projection's picture is up (dash-pj-session locked), unless a session ended soon after that.
+off while a projection's picture is up (dash-pj-session locked), unless a session ended soon after that; one kind of
+phone per session (an Android phone dropped with CarPlay up, an iPhone with Android Auto up).
   cc -O2 -Wall -o /tmp/mcud mcud.c && python3 -I test_mcud.py /tmp/mcud
 """
 import os, pty, select, signal, socket, subprocess, sys, tempfile, time
@@ -97,9 +98,11 @@ def main(binary):
         finally:
             if p.poll() is None:
                 p.kill()
-    open(os.path.join(run_d, 'dash-aa'), 'w').close()   # a session on: Bluetooth on, no AT#CB of mcud's own in run()
+    # a session starting: Bluetooth on, no AT#CB of mcud's own in run(); not yet up, so both kinds of channel open
+    # (one kind of phone per session is bt()'s)
+    open(os.path.join(run_d, 'dash-aa.starting'), 'w').close()
     with_mcud(run, log)
-    os.unlink(os.path.join(run_d, 'dash-aa'))
+    os.unlink(os.path.join(run_d, 'dash-aa.starting'))
     with_mcud(bt, run_d)
     with open(os.path.join(data_d, 'aa-on'), 'w') as f:
         f.write('extra\n')
@@ -208,6 +211,7 @@ def run(p, m, sock, log):
 
 CA = frame(0xD4, b'AT#CA\r\n', 0x80)
 CB = frame(0xD4, b'AT#CB\r\n', 0x80)
+CD = frame(0xD4, b'AT#CD\r\n', 0x80)
 
 def ready(mcu, sock):
     for _ in range(50):
@@ -265,6 +269,21 @@ def bt(p, m, sock, run_d):
     assert sent(0.8) == [], 'a client with no session on turned Bluetooth on'
     for a in cs:
         a.close()
+    # One kind of phone per session: the other kind dropped (AT#CD) as it opens its channel, the right one kept
+    def drops(line):
+        mcu.got.clear(); mcu.send(frame(0xD4, line)); mcu.pump(0.3)
+        return CD in [x for _, x in mcu.got]
+    touch('dash-aa', 'dash-aa.extra'); mcu.pump(0.8)   # CarPlay up
+    assert drops(b'SW\r\n'), 'CarPlay up: an Android phone (SW) not dropped'
+    assert not drops(b'SV\r\n'), 'CarPlay up: the iPhone (SV) dropped'
+    mcu.send(frame(0xD4, b'IA\r\n')); mcu.pump(0.1)
+    rm('dash-aa.extra'); mcu.pump(0.2)                  # Android Auto up
+    assert drops(b'SV\r\n'), 'Android Auto up: an iPhone (SV) not dropped'
+    assert not drops(b'SW\r\n'), 'Android Auto up: the Android phone (SW) dropped'
+    mcu.send(frame(0xD4, b'IA\r\n')); mcu.pump(0.1)
+    rm('dash-aa')
+    assert sent(1.5) == [CB], 'the session stopped: Bluetooth not off'
+    assert not drops(b'SV\r\n') and not drops(b'SW\r\n'), 'no session up: a phone dropped'
     touch('dash-aa'); mcu.pump(0.8)
     mcu.send(frame(0xD4, b'IB\r\n')); mcu.pump(0.2)   # a phone connected: marked for dash-aa (no call needed)
     assert os.path.exists(os.path.join(run_d, 'mcud.phone')), 'IB: no mcud.phone'

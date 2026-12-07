@@ -32,6 +32,9 @@
 // MCU's firmware has no way to drop its HFP alone, and a phone may end its projection without the Bluetooth link: a
 // session that ends within $MCUD_KEEP_MS (60 s) of that leaves Bluetooth on for the sessions after it, until dash-aa's
 // marks go (Android Auto turned off).
+// One kind of phone per session: with CarPlay up (dash-aa's extra mark) an Android phone that opens Android Auto's
+// channel (the MCU's SW) is dropped (AT#CD), and with Android Auto up an iPhone that opens iAP2 (SV): the MCU takes one
+// Bluetooth phone, and the other kind held it (the iPhone never saw the screen to pair with CarPlay).
 // Log on stderr: the MCU's lines (a phone's address and name only as their codes) and its key frames.
 //
 //   mcud [tty] [socket]      defaults /dev/ttyS1 /run/mcud.sock
@@ -239,6 +242,17 @@ static void mcu_line(const char *l)
 		logf_("bt %s", l);
 	if (!strcmp(l, "SW") || !strcmp(l, "SV")) {
 		int c = l[1] == 'W' ? AA : SV;
+		// The other kind of phone for the session that is up: dropped (AT#CD), so the MCU's one Bluetooth phone is
+		// the one the session wants. With CarPlay up (dash-aa's extra mark) an Android phone opening Android Auto's
+		// channel (SW); with Android Auto up, an iPhone opening iAP2 (SV). (It may dial back: dropped again each time.)
+		const char *run = env_or("MCUD_RUN", "/run");
+		int extra = there(run, "dash-aa.extra");
+		if (there(run, "dash-aa") && (extra ? c == AA : c == SV)) {
+			send_frame(F_AT, "AT#CD\r\n", 7);
+			logf_("%s connected during %s: dropped (AT#CD)", c == AA ? "an Android phone" : "an iPhone",
+			      extra ? "CarPlay" : "Android Auto");
+			goto out;
+		}
 		// the channel announced again with no IA between (the phone closed and reopened it, its link up): a new
 		// opening, so the client holding the old one is closed and dials again; the same line twice within 2 s is the
 		// MCU repeating itself (it does, for other lines)
@@ -264,6 +278,7 @@ static void mcu_line(const char *l)
 		if (chan != NONE) logf_("data channel %s closed (HFP down)", chname[chan]);
 		close_channel();
 	}
+out:;
 	char b[300];
 	snprintf(b, sizeof b, "%s\n", l);
 	for (int i = 0; i < MAXC; i++)
