@@ -3,13 +3,14 @@
 // portrait framebuffer. LVGL's fbdev driver rotates each area into a buffer of its own (walking the source rows,
 // writing down the destination's columns) and then copies that buffer into the framebuffer: on the F133's C906 (32 KB
 // L1, no L2, 16-bit DDR2) the rotate alone took ~70 ms of each scrolled frame.
-// The F133's G2D has a rotation unit (its OS's g2drot module, /dev/g2drot): it turns each area into the framebuffer at
-// ~6 ns a pixel from draw buffers the module gives (contiguous, cached), while LVGL draws the next area into the other
-// one: the flush runs beside the drawing (Settings scroll: 43 -> 0.4 ms of each frame). Without the unit (or once it
-// fails) the CPU does it: each tile read along its source rows and written as runs of the panel's rows, straight into
-// the framebuffer (26-42 ns a pixel). With no unit but a second core (the T113's two A7s) the tiles run on a thread of
-// their own there, from a second draw buffer: LVGL draws the next strip while the last one turns, as with the unit (the
-// F133, one core and the unit, never starts it). Installed over LVGL's driver (which still opens and maps the device)
+// The SoC's G2D has a rotation unit (the OS's g2drot module, /dev/g2drot: the F133's, and the T113's port of it): it
+// turns each area into the framebuffer at ~6 ns a pixel (the F133's figure) from draw buffers the module gives
+// (contiguous, cached), while LVGL draws the next area into the other one: the flush runs beside the drawing (the F133's
+// Settings scroll: 43 -> 0.4 ms of each frame). Without the unit (or once it fails) the CPU does it: each tile read
+// along its source rows and written as runs of the panel's rows, straight into the framebuffer (26-42 ns a pixel on the
+// F133). With no unit but a second core (the T113's two A7s, its module left out) the tiles run on a thread of their
+// own there, from a second draw buffer: LVGL draws the next strip while the last one turns, as with the unit (the
+// F133, one core, never starts it). Installed over LVGL's driver (which still opens and maps the device)
 // for 90 and 270 degrees at 32 bits a pixel; anything else keeps LVGL's own flush. The device profile turns it on
 // (DASH_FB_ROT).
 #include "fb_rot.h"
@@ -22,6 +23,7 @@
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -186,6 +188,7 @@ static void redraw_all(void *unused) { (void)unused; lv_obj_invalidate(lv_screen
 
 static void g2d_failed(lv_display_t *disp)   // the unit gone wrong: the CPU's tiles from now on, the whole screen again
 {
+	fprintf(stderr, "fb_rot: the G2D's unit failed: the CPU's tiles from here (on this thread)\n");   // (the dash's output)
 	close(g2d);   // (its buffers stay mapped: LVGL goes on drawing in them)
 	g2d = -1;
 	lv_display_set_flush_wait_cb(disp, NULL);
@@ -257,7 +260,7 @@ bool fb_rot_install(lv_display_t *disp, const char *path, int rotation, bool vsy
 	// The first frame drawn whole where the panel does not show it, then turned into the framebuffer at once: in strips
 	// it took ~1 s top to bottom over the boot splash (everything cold from the flash). The first frame is the loop's
 	// first (main.c draws nothing before it: the settings applied by then, so no default layout flashes up); then
-	// strips() goes back to the two strip buffers, the whole canvas's 5.3 MB of CMA left for the Android Auto decoder.
+	// strips() goes back to the two strip buffers, the whole canvas's CMA (5.3 MB on the F133, 3.7 on the T113) left for the Android Auto decoder.
 	g2d_bs = (size_t)f.line_length * LV_LINUX_FBDEV_BUFFER_SIZE;
 	g2d_fb = (struct g2drot_fb){(uintptr_t)m, f.smem_len, f.line_length, v.xres, v.yres};
 	size_t full = (size_t)lv_draw_buf_width_to_stride(lv_display_get_horizontal_resolution(disp), cf) *

@@ -1,0 +1,8 @@
+config BR2_PACKAGE_G2DROT
+	bool "g2drot"
+	depends on BR2_LINUX_KERNEL
+	help
+	  /dev/g2drot: the T113's G2D rotation unit for the dash's flush
+	  (the landscape canvas turned into the portrait framebuffer by the
+	  2D engine, not the CPU). Loaded at boot by S07g2drot, which
+	  leaves it out after a start that did not get the dash drawn.

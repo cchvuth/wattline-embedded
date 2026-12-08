@@ -1,0 +1,57 @@
+#!/bin/sh
+# The G2D's rotation (/dev/g2drot, package/g2drot): the dash's flush turns its strips into the framebuffer on the 2D
+# engine rather than the CPU. Without it (left out, or failing) the dash rotates them itself (fb_rot.c falls back).
+# A kernel module on a board with no console and no reset button: loading it must never leave the Dash unable to start.
+#  - g2drot.off on the card's DASHDATA (p2, /run/dashdata: set it from a computer with the card in a reader): left out
+#  - dash.off there too: left out (no dash to judge it by, and nothing to use it)
+#  - /data not the card's ext4, writable (in RAM: no usable p3; or gone read-only): left out, as the mark below would
+#    not outlive the hang it guards against
+#  - /data/g2drot.try: the image tried (/etc/image-id) and the starts with the module in a row that did not get the
+#    dash drawing for 30 s. Written and synced before modprobe; removed once the same dash has drawn, run 30 s and
+#    marked itself ready (judged in the background as S99ota judges an update: the boot is not held), unless the unit
+#    failed meanwhile (a job not done, an area refused: in dmesg; the dash then rotates on one core, slower than with
+#    no module). At 2 it is left out until the image changes (a new one tries afresh) or the file is deleted: a module
+#    that hangs the boot costs two starts at most, while one power cut in a healthy first half minute (the car's 12 V)
+#    costs nothing. A modprobe that fails sets it at 2 at once (a failed load fails the same way next time).
+#  - the watchdog (16 s) armed around modprobe alone: a load that hangs the board (an unclocked block stalls the bus: no
+#    oops, no panic=5) restarts it rather than freezing the drive; the magic close stops it (the dash arms it later)
+# Each outcome is one line in the kernel log (dmesg; the saved logs).
+case "$1" in start|"") ;; *) exit 0;; esac
+R=${G2DROT_ROOT:-}   # (the test's stand-in root)
+T=$R/data/g2drot.try
+log() { echo "<5>g2drot: $*" >> $R/dev/kmsg; }   # (appended: the test's kmsg is a file)
+[ -e $R/run/dashdata/g2drot.off ] && { log "g2drot.off on the card: not loaded"; exit 0; }
+[ -e $R/run/dashdata/dash.off ] && { log "dash.off on the card: not loaded"; exit 0; }
+grep -qE '^[^ ]+ /data ext4 rw[, ]' $R/proc/mounts || { log "/data is not the card's, writable: not loaded"; exit 0; }
+ID=$(cat $R/etc/image-id 2>/dev/null)
+n=0
+if [ -e $T ]; then
+	{ read -r id; read -r n; } < $T
+	[ "$id" = "$ID" ] || n=0   # another image's tries: this one may try afresh
+	case "$n" in ''|*[!0-9]*) n=2 ;; esac   # this image's, unreadable: as given up
+fi
+[ "$n" -ge 2 ] &&
+	{ log "given up on this image (/data/g2drot.try at $n): not loaded (delete it to try again)"; exit 0; }
+n=$((n + 1))
+{ printf '%s\n%s\n' "$ID" $n > $T.new && sync && mv $T.new $T && sync; } 2>/dev/null ||
+	{ rm -rf $T.new; log "/data/g2drot.try not written: not loaded"; exit 0; }
+W=$R/dev/watchdog
+if ! e=$( [ -e $W ] && command exec 3>$W; exec 2>&1; modprobe g2drot; r=$?; { printf V >&3; } 2>/dev/null; exit $r ); then
+	{ printf '%s\n2\n' "$ID" > $T.new && sync && mv $T.new $T && sync; } 2>/dev/null
+	log "modprobe failed ($(echo $e)): not tried again on this image (delete /data/g2drot.try)"; exit 0
+fi
+log "loaded: try $n of 2, the dash judges it"
+(
+	i=0; until [ -e $R/run/dash-shown ] || [ $i -ge 300 ]; do sleep 1; i=$((i + 1)); done
+	[ -e $R/run/dash-shown ] || { log "the dash did not draw in 5 min: /data/g2drot.try left at $n of 2"; exit 0; }
+	for t in 1 2 3 4; do   # the same dash for 30 s, looked at for ~2 min (one that crashed once may settle)
+		p=$(pidof dash) || { sleep 15; continue; }
+		sleep 30
+		[ "$(pidof dash)" = "$p" ] && [ "$(cat $R/run/dash-ready 2>/dev/null)" = "$p" ] || continue   # (S99ota's test)
+		dmesg | grep -qE 'g2drot: (job not done|area refused)' &&
+			{ log "the unit failed (dmesg): /data/g2drot.try left at $n of 2"; exit 0; }
+		rm -f $T; sync; log "the dash drew and ran 30 s: kept on"; exit 0
+	done
+	log "the dash did not run 30 s ready: /data/g2drot.try left at $n of 2"
+) </dev/null >/dev/null 2>&1 &
+exit 0

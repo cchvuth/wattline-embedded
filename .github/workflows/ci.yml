@@ -52,6 +52,9 @@ jobs:
           docker run --rm --privileged -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/r:ro debian:stable sh -c 'apt-get -qq update && apt-get -qq install -y busybox >/dev/null && sh /r/os-f133/test/test_dash_aa.sh && sh /r/os-f133/test/test_dash_restart.sh && sh /r/os-f133/test/test_log_fallback.sh && sh /r/os-f133/test/test_nolog.sh'
           docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/r:ro debian:stable sh -c 'apt-get -qq update && apt-get -qq install -y gcc libc6-dev busybox >/dev/null && sh /r/os-f133/test/test_init_splash.sh'
           docker run --rm --privileged -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/r:ro debian:stable sh -c 'apt-get -qq update && apt-get -qq install -y fdisk e2fsprogs dosfstools >/dev/null && sh /r/os-f133/test/test_data_card.sh'
+      - name: The Dash's guarded load of the G2D rotation module (S07g2drot), under busybox
+        run: |
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/r:ro debian:stable sh -c 'apt-get -qq update && apt-get -qq install -y busybox >/dev/null && sh /r/os-t113/board/dash/test/g2drot-test.sh'
 
   decoder-neon:
     runs-on: ubuntu-24.04-arm

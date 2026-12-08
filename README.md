@@ -126,7 +126,9 @@ make O=<output dir>
 
 Rebuild single packages in an existing output tree: `make BR2_EXTERNAL=/ext wattline-aa-rebuild spike-vdec-rebuild` (run in the output dir).
 
-After a change to the kernel's configuration (any `os-t113/board/dash/linux-r*.fragment`), its patches (`os-t113/board/dash/patches*/linux/`) or its version, run `make BR2_EXTERNAL=/ext linux-dirclean rtl8733bs-dirclean rtl8733bs-cc-dirclean` before `make`. Buildroot applies the patches only when it unpacks the kernel. The Wi-Fi modules are built outside the kernel, and one built for the old kernel still loads, after which Wi-Fi is gone.
+After a change to the kernel's configuration (any `os-t113/board/dash/linux-r*.fragment`), its patches (`os-t113/board/dash/patches*/linux/`) or its version, run `make BR2_EXTERNAL=/ext linux-dirclean rtl8733bs-dirclean rtl8733bs-cc-dirclean g2drot-dirclean` before `make`. Buildroot applies the patches only when it unpacks the kernel. The Wi-Fi modules and the G2D one are built outside the kernel, and one built for the old kernel still loads: Wi-Fi is then gone, and a stale G2D module may skip its cache clean (a garbled picture).
+
+The G2D rotation module (`os-t113/package/g2drot`, `/dev/g2drot`: the dash's flush turns its strips on the 2D engine instead of the CPU) is loaded at boot by `S07g2drot`, behind a guard: `g2drot.off` on the card's DASHDATA partition keeps it out; two starts in a row that load it without the dash drawing, running for 30 s and marking itself ready (a hang, a crash, the unit failing), or one failed `modprobe`, keep it out until the image changes or `/data/g2drot.try` is deleted; with `/data` in RAM it stays out. The watchdog is armed around the `modprobe` alone, so a load that hangs the board restarts it. Each outcome is one `g2drot:` line in `dmesg`. Its test: `os-t113/board/dash/test/g2drot-test.sh` (see its header).
 
 ### Private additions
 
