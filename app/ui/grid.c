@@ -1701,6 +1701,7 @@ static void gw_set(int i, const dash_state_t *s);
  * once were every widget of the layout deleted and made again in one frame (the default's ~115, twice the objects in
  * the edit mode): a freeze at each drop, resize and menu pick there, and as the mode starts and ends. */
 static bool page_built[GRID_PAGES];
+static bool grid_rebuilt; /* the layout built again in this frame (grid_rebuild): no other page's build beside it */
 static void grid_build_page(int p)
 {
 	if (p < 0 || p >= GRID_PAGES || !grid_page[p] || page_built[p]) return;
@@ -1710,11 +1711,11 @@ static void grid_build_page(int p)
 	 * (a scaled image lays the whole screen out as it is made) */
 	lv_obj_update_layout(grid_page[p]);
 	lv_display_t *d = lv_obj_get_display(grid_page[p]);
-	bool was = lv_display_is_invalidation_enabled(d);
-	lv_display_enable_invalidation(d, false);
+	lv_display_enable_invalidation(d, false); /* (a count in LVGL: off and on in a pair, whatever it was) */
 	for (int i = 0; i < gw_n; i++)
 		if (gv[i].page == p && !gv[i].card) gw_build(i);
-	lv_display_enable_invalidation(d, was);
+	lv_obj_update_layout(grid_page[p]); /* its cards in their places at once (a page built in a swipe's event: looked at before any frame) */
+	lv_display_enable_invalidation(d, true);
 	if (!lv_obj_is_hidden(grid_page[p])) lv_obj_invalidate(grid_page[p]);
 }
 static void grid_show_page(int p)
@@ -1780,6 +1781,9 @@ static void grid_rebuild(void)
 		}
 	if (gp_scrim && !lv_obj_is_hidden(gp_scrim)) lv_obj_move_foreground(gp_scrim); /* (built under an open picker: the new pages under it) */
 	grid_show_page(grid_at);
+	for (int i = 0; i < gw_n; i++) /* its cards filled at once (held behind the settings, no frame's update follows) */
+		if (gv[i].card && gv[i].page == grid_at) gw_set(i, &S);
+	grid_rebuilt = true;
 }
 /* the layout changed (edited): kept, saved, and built again at the next frame (never from inside a card's own event:
  * a drop's, whose card the rebuild deletes) */
@@ -2230,6 +2234,7 @@ static void grid_picker(const char *title, int n, const char *const *words, void
 		align(l, LV_ALIGN_LEFT_MID, ri(lx), 0);
 		lv_obj_set_style_radius(r, ri(row * 0.25f), 0);
 		if (!head) fill(r, 0xFF38363Eu), tappable(r, gp_pick, k, 0), pressed_look(r, 0x40E6E0E9);
+		if (!head) lv_obj_add_event_cb(r, round_fill_draw, LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS, NULL); /* (its corners from pictures) */
 		if (!head && words[0][0] != LD_HEAD[0]) col = NULL; /* (no headings: the next row is a cell of its own) */
 	}
 	gp_cb = cb;
@@ -2573,9 +2578,16 @@ static void grid_set(const dash_state_t *s)
 		}
 	}
 	if (grid_undo_l) text_color(grid_undo_l, grid_can_undo ? M3_ON_SURFACE : W38);
-	/* the pages not shown yet: one built a frame, with no finger down (a page turned to before its turn is built then) */
-	for (int k = 0; k < GRID_PAGES && grid_built[0] && drag_i < 0 && resize_i < 0 && !finger_down(); k++)
-		if (grid_page[k] && !page_built[k]) { grid_build_page(k); break; }
+	/* the pages not shown yet: one built and filled a frame, with no finger down and not in the frame that rebuilt the
+	 * layout (a page turned to before its turn is built then; filled here, its first turn draws it and no more) */
+	for (int k = 0; k < GRID_PAGES && grid_built[0] && !grid_rebuilt && drag_i < 0 && resize_i < 0 && !finger_down(); k++)
+		if (grid_page[k] && !page_built[k]) {
+			grid_build_page(k);
+			for (int i = 0; i < gw_n; i++)
+				if (gv[i].card && gv[i].page == k) gw_set(i, s);
+			break;
+		}
+	grid_rebuilt = false;
 	for (int i = 0; i < gw_n && grid_built[0]; i++) { /* (a layout committed, not built yet: its list over the old cards) */
 		/* the page shown alone (its words, figures and arcs: the others draw nothing, and the default has four pages); a
 		 * figure's lowest and highest kept on every page, built or not; the picture widget always (its session), and

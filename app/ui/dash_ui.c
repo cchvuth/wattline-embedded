@@ -10,7 +10,9 @@
 #include "project_region.h"    /* the phone picture's rectangle, shared with the AA receiver */
 #include "src/draw/lv_draw_image_private.h"      /* the wheel scaled once (wheel_2x): LVGL's transform, */
 #include "src/draw/sw/lv_draw_sw.h"              /* its area and the decoded image */
-#include "src/draw/sw/lv_draw_sw_mask_private.h" /* a stadium's ends made once (stadium_cap): LVGL's radius masks */
+#include "src/draw/sw/lv_draw_sw_mask_private.h" /* a rounded box's ends made once (round_cap): LVGL's radius masks */
+#include "src/widgets/switch/lv_switch_private.h" /* a switch at rest drawn from its picture (sw_draw): not sliding */
+#include "src/core/lv_obj_draw_private.h"        /* what it draws past its box (sw_pics) */
 #include "src/image/lv_image_decoder_private.h"
 #include "src/indev/lv_indev_private.h"          /* where a swipe began (swipe) */
 #include "src/display/lv_display_private.h"      /* the frame counter's label and its data (fps_show) */
@@ -193,6 +195,7 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *f, uint32_t c)
 {
 	lv_obj_t *l = lv_label_create(parent);
 	lv_obj_remove_style_all(l);
+	lv_obj_set_scrollable(l, false); /* (LVGL's default: a scrollbar's place worked out for each, at every strip drawn) */
 	lv_obj_set_style_text_font(l, f, 0);
 	lv_obj_set_style_text_color(l, rgb(c), 0);
 	lv_obj_set_style_text_opa(l, opa(c), 0);
@@ -232,6 +235,7 @@ static lv_obj_t *icon(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t c)
 {
 	lv_obj_t *i = lv_image_create(parent);
 	lv_obj_remove_style_all(i);
+	lv_obj_set_scrollable(i, false);
 	img_src(i, src);
 	lv_obj_set_style_image_recolor(i, rgb(c), 0);
 	lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
@@ -3713,22 +3717,23 @@ static void set_project(const dash_state_t *s)
 /* A stadium's outline from its two ends, made once per height and width with LVGL's own radius masks, and two plain
  * fills between them. As a border with a radius LVGL builds two masks for every row of both ends at every draw (a
  * stadium's corners are its whole height): a third of each scrolled frame of the car's panel, some twenty buttons in
- * view. One end (right: the other), h rows of h / 2 pixels, A8; NULL when the table or the memory is full. */
-static const lv_image_dsc_t *stadium_cap(int32_t h, int32_t bw, int right)
+ * view. One end (right: the other) of a box h tall with corners of radius r: h rows of r pixels, A8; its outline bw
+ * wide, or (bw 0) its fill. NULL when the table or the memory is full. */
+static const lv_image_dsc_t *round_cap(int32_t h, int32_t r, int32_t bw, int right)
 {
-	static struct { int32_t h, bw; lv_image_dsc_t d[2]; } tab[8];
+	static struct { int32_t h, r, bw; lv_image_dsc_t d[2]; } tab[12];
 	static int n;
 	int k = 0;
-	while (k < n && (tab[k].h != h || tab[k].bw != bw)) k++;
+	while (k < n && (tab[k].h != h || tab[k].r != r || tab[k].bw != bw)) k++;
 	if (k == n) {
-		int32_t r = h / 2, w = 2 * h, rin = r - bw < 0 ? 0 : r - bw; /* (a stadium 2 h wide: both ends whole) */
-		uint8_t *row = n < 8 && r > 0 ? lv_malloc((size_t)w) : NULL, *px = row ? lv_malloc((size_t)2 * r * h) : NULL;
+		int32_t w = 2 * h, rin = r - bw < 0 ? 0 : r - bw; /* (a box 2 h wide: both ends whole) */
+		uint8_t *row = n < 12 && r > 0 ? lv_malloc((size_t)w) : NULL, *px = row ? lv_malloc((size_t)2 * r * h) : NULL;
 		if (!px) { if (row) lv_free(row); return NULL; }
 		lv_area_t out = {0, 0, w - 1, h - 1}, in = {bw, bw, w - 1 - bw, h - 1 - bw};
 		lv_draw_sw_mask_radius_param_t mi, mo; /* as LVGL's border: inside the outer round, outside the inner */
 		lv_draw_sw_mask_radius_init(&mi, &in, rin, true);
 		lv_draw_sw_mask_radius_init(&mo, &out, r, false);
-		void *ml[3] = {&mi, &mo, NULL};
+		void *ml[3] = {&mo, bw > 0 ? &mi : NULL, NULL}; /* (no width: the round filled, the outer mask alone) */
 		for (int32_t y = 0; y < h; y++) {
 			lv_memset(row, 0xff, (size_t)w);
 			if (lv_draw_sw_mask_apply(ml, row, 0, y, w) == LV_DRAW_SW_MASK_RES_TRANSP) lv_memzero(row, (size_t)w);
@@ -3736,7 +3741,7 @@ static const lv_image_dsc_t *stadium_cap(int32_t h, int32_t bw, int right)
 		}
 		lv_free(row);
 		lv_draw_sw_mask_free_param(&mi), lv_draw_sw_mask_free_param(&mo);
-		tab[n].h = h, tab[n].bw = bw;
+		tab[n].h = h, tab[n].r = r, tab[n].bw = bw;
 		for (int i = 0; i < 2; i++)
 			tab[n].d[i] = (lv_image_dsc_t){.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = r, .h = h,
 								  .stride = r}, .data_size = (uint32_t)(r * h), .data = px + (size_t)i * r * h};
@@ -3755,7 +3760,7 @@ static void stadium_draw(lv_event_t *e)
 	lv_color_t col = lv_obj_get_style_border_color(o, 0);
 	lv_opa_t op = lv_obj_get_style_border_opa(o, 0);
 	if (bw <= 0 || op <= LV_OPA_MIN) return;
-	const lv_image_dsc_t *l = lv_area_get_width(&c) >= 2 * r ? stadium_cap(h, bw, 0) : NULL;
+	const lv_image_dsc_t *l = lv_area_get_width(&c) >= 2 * r ? round_cap(h, r, bw, 0) : NULL;
 	if (!l) { /* (narrower than a stadium, or no ends to be had: LVGL's own border, as before) */
 		lv_draw_border_dsc_t bd;
 		lv_draw_border_dsc_init(&bd);
@@ -3770,7 +3775,7 @@ static void stadium_draw(lv_event_t *e)
 	d.src = l;
 	lv_draw_image(layer, &d, &a);
 	a = (lv_area_t){c.x2 - r + 1, c.y1, c.x2, c.y2};
-	d.src = stadium_cap(h, bw, 1);
+	d.src = round_cap(h, r, bw, 1);
 	lv_draw_image(layer, &d, &a);
 	if (c.x2 - r < c.x1 + r) return;
 	lv_draw_fill_dsc_t f;
@@ -3780,6 +3785,43 @@ static void stadium_draw(lv_event_t *e)
 	lv_draw_fill(layer, &f, &a);
 	a = (lv_area_t){c.x1 + r, c.y2 - bw + 1, c.x2 - r, c.y2};
 	lv_draw_fill(layer, &f, &a);
+}
+/* A rounded box's fill the same way (its corners' columns as pictures, a plain fill between): in LVGL's own place
+ * (before it, and LVGL's draw of the object skipped), for a box with a fill and nothing else of its own: no border, no
+ * shadow. Its colour and opacity are its style's, as its state has them (a row held: pressed_look's). LVGL's fill runs
+ * every row of the corners' height through a mask across the whole width: a fifth of a scrolled frame of the grid's
+ * picker, each row of it such a box. */
+static void round_fill_draw(lv_event_t *e)
+{
+	lv_obj_t *o = lv_event_get_target(e);
+	lv_area_t c;
+	lv_obj_get_coords(o, &c);
+	int32_t w = lv_area_get_width(&c), h = lv_area_get_height(&c), r = lv_obj_get_style_radius(o, 0);
+	r = LV_MIN(r, LV_MIN(w, h) / 2);
+	const lv_image_dsc_t *l = r > 0 ? round_cap(h, r, 0, 0) : NULL;
+	if (!l) return; /* (square, or no corners to be had: LVGL's own) */
+	lv_opa_t op = lv_obj_get_style_bg_opa(o, 0);
+	if (op > LV_OPA_MIN) {
+		lv_layer_t *layer = lv_event_get_layer(e);
+		lv_color_t col = lv_obj_get_style_bg_color(o, 0);
+		lv_draw_image_dsc_t d;
+		lv_draw_image_dsc_init(&d);
+		d.recolor = col, d.recolor_opa = LV_OPA_COVER, d.opa = op;
+		lv_area_t a = {c.x1, c.y1, c.x1 + r - 1, c.y2};
+		d.src = l;
+		lv_draw_image(layer, &d, &a);
+		a = (lv_area_t){c.x2 - r + 1, c.y1, c.x2, c.y2};
+		d.src = round_cap(h, r, 0, 1);
+		lv_draw_image(layer, &d, &a);
+		if (c.x2 - r >= c.x1 + r) {
+			lv_draw_fill_dsc_t f;
+			lv_draw_fill_dsc_init(&f);
+			f.color = col, f.opa = op;
+			a = (lv_area_t){c.x1 + r, c.y1, c.x2 - r, c.y2};
+			lv_draw_fill(layer, &f, &a);
+		}
+	}
+	lv_event_stop_processing(e);
 }
 static lv_obj_t *outlined(lv_obj_t *parent, const lv_image_dsc_t *ic, const char *text, lv_event_cb_t cb, intptr_t arg)
 {
@@ -4329,6 +4371,28 @@ static void offset_changed(lv_event_t *e)
 	ST.follow_offset = lv_slider_get_value(lv_event_get_target(e));
 	offset_note();
 }
+/* A Settings switch at rest, from its picture (sw_pics: LVGL's own drawing of it, once for each side, on the dialog's
+ * colour it always lies on), copied. Its own drawing is a stadium filled, one outlined and a disc, every row of the
+ * three through radius masks, at every strip of a scrolled page (a third of such a frame with four switches in view).
+ * Held, sliding to its other side, or in any other state: LVGL's own, as before. */
+static lv_draw_buf_t *sw_pic[2];
+static int32_t sw_m; /* what the switch draws past its box, on each side: in the pictures too */
+static void sw_draw(lv_event_t *e)
+{
+	lv_obj_t *sw = lv_event_get_target(e);
+	lv_state_t st = lv_obj_get_state(sw);
+	const lv_draw_buf_t *p = sw_pic[(st & LV_STATE_CHECKED) != 0];
+	if (!p || (st & ~(LV_STATE_CHECKED | LV_STATE_FOCUSED)) || ((lv_switch_t *)sw)->anim_state != -1) return;
+	lv_area_t a;
+	lv_obj_get_coords(sw, &a);
+	lv_area_increase(&a, sw_m, sw_m);
+	if (lv_area_get_width(&a) != (int32_t)p->header.w || lv_area_get_height(&a) != (int32_t)p->header.h) return;
+	lv_draw_image_dsc_t d;
+	lv_draw_image_dsc_init(&d);
+	d.src = p;
+	lv_draw_image(lv_event_get_layer(e), &d, &a);
+	lv_event_stop_processing(e);
+}
 static lv_obj_t *m3_switch(lv_obj_t *parent, int i)
 {
 	/* Switch: 52 x 32 dp; on, the primary track and an onPrimary thumb; off, an outlined dark track */
@@ -4344,7 +4408,29 @@ static lv_obj_t *m3_switch(lv_obj_t *parent, int i)
 	lv_obj_set_style_pad_all(sw, ri(-PB(2)), LV_PART_KNOB);
 	lv_obj_set_ext_click_area(sw, ri(PB(10)));
 	lv_obj_add_event_cb(sw, switch_changed, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+	lv_obj_add_event_cb(sw, sw_draw, LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS, NULL);
 	return sw;
+}
+/* The switch's two pictures (off, on): LVGL draws one of each, on a box of the dialog's colour as wide as the switch and
+ * what it draws past its own box, and they are kept; the boxes go. Each from a switch of its own, put in its state
+ * before it is ever drawn: one drawn once slides and fades to its new state, and its picture would be that slide's
+ * first frame. Once, after the settings are built. */
+static void sw_pics(lv_obj_t *on_dlg)
+{
+	if (sw_pic[0]) return;
+	for (int on = 0; on < 2; on++) {
+		lv_obj_t *t = box(on_dlg), *sw = m3_switch(t, 0);
+		lv_obj_set_ignore_layout(t, true);
+		lv_obj_set_state(sw, LV_STATE_CHECKED, on);
+		fill(t, M3_DIALOG);
+		lv_obj_update_layout(t);
+		sw_m = lv_obj_get_ext_draw_size(sw);
+		lv_obj_set_size(t, lv_obj_get_width(sw) + 2 * sw_m, lv_obj_get_height(sw) + 2 * sw_m);
+		lv_obj_set_pos(sw, sw_m, sw_m);
+		sw_pic[on] = lv_snapshot_take(t, LV_COLOR_FORMAT_XRGB8888);
+		lv_obj_delete(t);
+	}
+	if (!sw_pic[1] && sw_pic[0]) lv_draw_buf_destroy(sw_pic[0]), sw_pic[0] = NULL; /* (both, or LVGL's own drawing) */
 }
 static lv_obj_t *switch_row(lv_obj_t *parent, const char *text, int i, float w)
 {
@@ -4628,6 +4714,8 @@ static void settings_build(void)
 		align(l, LV_ALIGN_LEFT_MID, ri(PB(cols > 1 ? 14 : 20)), 0);
 		/* a page longer than the dialog scrolls, its bar shown all the time there is more (in the right margin) */
 		lv_obj_t *pg = set_page[i] = column(d, PB(10));
+		fill(pg, M3_DIALOG); /* the dialog's own colour, opaque: a scrolled page's redraw starts at the page, not at
+				      * the dialog under it (whose round foot's rows were blended whole, through a mask) */
 		place(pg, xp, cy, w - xp - PB(6) - cut, ph);
 		lv_obj_set_style_pad_right(pg, ri(pad - PB(6)) - cut, 0);
 		lv_obj_set_style_pad_bottom(pg, ri(PB(12)), 0);
@@ -4686,6 +4774,12 @@ static void settings_build(void)
 		static const char *const cars[6] = {"Model 3 RWD", "Model 3 AWD", "Model Y 5 seats RWD", "Model Y 5 seats AWD",
 						    "Model Y 7 seats", "Model Y L"}; /* CAR_* order (core/state.h) */
 		lv_obj_t *b = set_car_btn[i] = outlined(c, NULL, cars[i], car_tap, i);
+		/* (the chosen one is filled under an opaque ring: LVGL's own border, which draws that fill a pixel inside
+		 * it; stadium_draw's ring let it show through the ring's soft outer edge. Six chips on a page that is still) */
+		lv_obj_remove_event_cb(b, stadium_draw);
+		lv_obj_set_style_border_side(b, LV_BORDER_SIDE_FULL, 0);
+		lv_obj_set_style_pad_ver(b, 0, 0);
+		lv_obj_set_style_pad_hor(b, ri(PB(24)), 0); /* (outlined()'s own, less the border's width it added) */
 		lv_obj_set_width(b, ri((w - xp - pad - 2 * PB(10)) / 3 - 1));
 		lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	}
@@ -4798,6 +4892,7 @@ static void settings_build(void)
 	switch_row(c, "Show frames per second", 12, cw);
 	switch_note_row(c, "60 frames a second", "Smoother where the panel keeps up, more work for the Dash", 15, cw);
 	tab_select(set_tab);
+	sw_pics(set_dlg);
 	show(settings, false);
 }
 
@@ -6089,6 +6184,14 @@ void dash_ui_set(const dash_state_t *s)
 	 * and the Android Auto button above, the chips, the links, the F133's pedal line), and so does the touch layer (the settings' own lines,
 	 * the snackbar); the first frame after the dialog sets the dash all again. */
 	static bool held;
+	/* and under the car's panel, the network's editor and the pairing page (opaque, the dash hidden under them): none of
+	 * it set at all, only the touch layer (the panel's message line, the pairing page, the snackbar) */
+	if ((view == DASH_VIEW_CAR_PANEL || view == DASH_VIEW_NETWORK || view == DASH_VIEW_PAIR) && !first) {
+		set_touch(s);
+		P = *s;
+		held = true;
+		return;
+	}
 	if (view == DASH_VIEW_SETTINGS && !first) {
 		set_chips(s);
 		set_links(s);

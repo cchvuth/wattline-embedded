@@ -5,7 +5,9 @@
  * transform, blend: each an extra buffer), objects laid out again, and the host's ms (an arm64 Mac: a reference only).
  * Numbers that do not depend on the CPU: area, strips, tasks, layers. Each scenario's top invalidators (the deepest object
  * covering each invalidated area, named by its nearest named ancestor) are printed under the table.
- * usage: dash-bench [out.json]          make -f ui.mk bench BUILD=build/bench   (DEVICE=f133 for the other profile) */
+ * usage: dash-bench [out.json]          make -f ui.mk bench BUILD=build/bench   (DEVICE=f133 for the other profile)
+ * BENCH_TRACE=1: every invalidated area and each frame's strips printed. BENCH_TIME=1: for comparing ms (the tasks are
+ * then only counted: naming each one costs time, most where the drawing is done in event handlers). */
 #include "../../ui/dash_ui.c" /* its statics: the settings' pages, the dialog, the grid's state */
 #include "../../ui/scenes.h"
 #include "src/draw/lv_draw_private.h"
@@ -165,6 +167,10 @@ static int ntks;
 static int32_t eval_cb(lv_draw_unit_t *u, lv_draw_task_t *t)
 {
 	if (t->type < NT) BF.tasks[t->type]++;
+	static int timing = -1; /* BENCH_TIME=1: the tasks counted, not named (naming one drawn in an event walks the whole
+				 * tree: it weighs on the frame's ms, and most on what draws from events) */
+	if (timing < 0) timing = getenv("BENCH_TIME") != NULL;
+	if (timing) return 0;
 	if (counting && t->type != LV_DRAW_TASK_TYPE_LAYER) {
 		const lv_obj_t *o = ((lv_draw_dsc_base_t *)t->draw_dsc)->obj;
 		char d[120] = "";
