@@ -43,6 +43,7 @@ typedef struct {
 	bool aa_low_res;          /* Android Auto at 480p, scaled up: less for the phone and the WiFi (aa reads the file) */
 	bool save_logs;           /* logs on the card (the start scripts read the file: from the next start); off: none at all */
 	bool car_outline;         /* the car drawn as its picture's outline (car_outline.png), not the picture */
+	bool frames60;            /* the dash drawn 60 times a second (frame 16 ms), else dash.conf's frame_ms */
 	bool show_fps;            /* the frames a second (and the CPU's share, a frame's ms) in the screen's bottom right corner */
 	int unit_miles, unit_f, unit_psi; /* the owner's units, 1 / 0 once switched; -1: as before (the car's speed unit, °F with mph, psi) */
 	char tz[64];              /* POSIX TZ for the clocks (arrival, charge done) */

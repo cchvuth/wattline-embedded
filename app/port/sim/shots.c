@@ -215,6 +215,7 @@ static lv_obj_t *chip_with(lv_obj_t *o, const lv_image_dsc_t *icon)
 {
 	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
 		lv_obj_t *c = lv_obj_get_child(o, i), *f;
+		if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) continue;   /* (the grid's buttons carry the same car action icons) */
 		if (lv_obj_check_type(c, &lv_image_class) && lv_image_get_src(c) == icon) return o;
 		if ((f = chip_with(c, icon))) return f;
 	}
@@ -293,7 +294,7 @@ int main(int argc, char **argv)
 		scenes[1].fill(&s);
 		s.massage_l = 3;
 		bad |= shot(d, out, "touch-massage-on", &s, DASH_VIEW_DASH);
-		lv_obj_t *mc = chip_with(lv_screen_active(), &ic_massage_s);
+		lv_obj_t *mc = chip_with(lv_screen_active(), &ic_a_massage_l);
 		if (mc) lv_obj_send_event(mc, LV_EVENT_SHORT_CLICKED, NULL);
 		bad |= shot(d, out, "touch-massage-menu", &s, -1);
 #if DASH_PHONE_LAYOUT
@@ -382,7 +383,7 @@ int main(int argc, char **argv)
 #if DASH_PHONE_LAYOUT
 		/* in the split: the modes across the band of buttons over the picture, by the chip, none on the picture */
 		clock_ms += 800; /* (past the split's first moment, which takes no taps) */
-		lv_obj_t *mcs = chip_with(lv_screen_active(), &ic_massage_s);
+		lv_obj_t *mcs = chip_with(lv_screen_active(), &ic_a_massage_l);
 		if (mcs) lv_obj_send_event(mcs, LV_EVENT_SHORT_CLICKED, NULL);
 		bad |= shot(d, out, "touch-massage-split", &s, -1);
 		{

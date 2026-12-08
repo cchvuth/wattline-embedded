@@ -10,6 +10,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+// settings.conf is written by a thread: each save here waits for it, so the file read next is the one saved
+static int save_now(dash_settings_t *st) { int r = settings_save(st); return r | settings_flush(); }
+#define settings_save(st) save_now(st)
+
 static int pass, fail;
 #define CHECK(c) do { if (c) pass++; else { fail++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 static char logbuf[4096];
@@ -135,7 +139,12 @@ int main(void) {
   back.save_logs = true;                                                     // logs on the card (the start scripts grep it)
   back.car_outline = true;                                                   // the car as its outline
   CHECK(settings_save(&back) == 0);
-  { dash_settings_t again; settings_load(&again, &cf); CHECK(again.show_fps); CHECK(again.save_logs); CHECK(again.car_outline); }
+  { dash_settings_t again; settings_load(&again, &cf); CHECK(again.show_fps); CHECK(again.save_logs); CHECK(again.car_outline); CHECK(!again.frames60); }
+  back.frames60 = true;                                                      // the hidden 60 frames a second switch
+  CHECK(settings_save(&back) == 0 && strstr(slurp("settings.conf"), "\nframes60 = 1\n") != NULL);
+  { dash_settings_t again; settings_load(&again, &cf); CHECK(again.frames60); }
+  back.frames60 = false;
+  CHECK(settings_save(&back) == 0 && !strstr(slurp("settings.conf"), "frames60"));
   CHECK(strstr(slurp("settings.conf"), "\nsave_logs = 1\n") != NULL);   // the line S02sd and S05data look for
   { char was[1024], p[256]; snprintf(was, sizeof was, "%s", slurp("settings.conf"));   // the old 60 frames a second
     snprintf(p, sizeof p, "%s/settings.conf", root);                                    // switch's line:

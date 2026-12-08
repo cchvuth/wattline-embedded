@@ -3,6 +3,9 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -49,7 +52,7 @@ static int64_t ms(int64_t at) { return at < t0 ? 0 : at - t0 > UINT32_MAX ? UINT
 
 // Oldest sessions (by mtime) go until the folder fits max_mb (0: no cap). The current one alone too big: stop.
 // ponytail: a rescan per deletion, fine for the hundred-odd sessions a card holds.
-static void prune(int max_mb) {
+static void prune_now(int max_mb) {
   while (max_mb > 0) {
     DIR *dir = opendir(record_dir);
     if (!dir) { fail(record_dir, strerror(errno)); return; }
@@ -76,6 +79,19 @@ static void prune(int max_mb) {
     if (!ok) { fail(old, strerror(errno)); return; }   // never the same oldest forever: the loop would starve the watchdog
     log_msg("record: deleted %s (record_max_mb %d)", old, max_mb);
   }
+}
+// Off the screen's loop: a scan of every session and an unlink that frees a big file's extents on the card (tens of ms
+// on a slow one); one at a time, a call while one runs skipped (the next comes 10 s later).
+static atomic_bool pruning;
+static void *prune_thread(void *u) { prune_now((int)(intptr_t)u); atomic_store(&pruning, false); return NULL; }
+static void prune(int max_mb) {
+  if (max_mb <= 0 || atomic_exchange(&pruning, true)) return;
+  pthread_t th;
+  pthread_attr_t a;
+  pthread_attr_init(&a);
+  pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+  if (pthread_create(&th, &a, prune_thread, (void *)(intptr_t)max_mb)) prune_now(max_mb), atomic_store(&pruning, false);
+  pthread_attr_destroy(&a);
 }
 
 static void start(const conf_t *cf, int64_t now) {

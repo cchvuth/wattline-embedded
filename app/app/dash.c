@@ -231,6 +231,7 @@ static void backlight(dash_t *d, int64_t now, int64_t idle) {
 static bool started;   // the car and the link set up: the settings' car and polling can be applied to them
 static void apply_settings(dash_t *d, int64_t now) {
   int fm = d->cf->frame_ms >= 10 && d->cf->frame_ms <= 200 ? d->cf->frame_ms : 33;   // dash.conf's, when sane
+  if (app_settings.frames60 && fm > 16) fm = 16;   // the Developer switch: 60 a second
   if (fm != d->frame_ms) {
     d->frame_ms = fm;
     if (d->ui && d->ui->frame_ms) d->ui->frame_ms(d->ui->ctx, fm);   // LVGL's redraw alike
@@ -361,6 +362,7 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
       if (settings_save(&app_settings)) app_tell("Settings not saved: the card could not be written", now);
       apply_settings(d, now);
     }
+    if (settings_failed()) app_tell("Settings not saved: the card could not be written", now);   // (its writer thread's)
     record_sync(app_settings.record, cf, now);   // the switch takes effect here, at once
     {   // the WiFi join just ended (wlan0 has its address): the link tries now, not after its retry delay, in which
         // Bluetooth (waiting for WiFi to try) would dial; before cmdr_hook_sync, so it sees the try
@@ -456,6 +458,7 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
   }
   stats(d);
   settings_tyres_keep((double[4]){d->car.tp_fl, d->car.tp_fr, d->car.tp_rl, d->car.tp_rr}, now, true);
+  settings_flush();   // the last settings.conf on the card before the power goes
   if (app_stopping) app_stopping();   // the watchdog disarmed first: the Bluetooth thread's join can outlast it
   record_sync(false, cf, now);   // flushed and closed
 #ifdef DASH_CMDR

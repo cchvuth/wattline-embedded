@@ -15,6 +15,16 @@
  * split a whole-screen redraw paints over the phone's picture, and a frame where all the car data arrives at once
  * reached 33 */
 #define LV_INV_BUF_SIZE 128
+/* The circle masks' cache: about 35 radii in this UI (arcs, discs, rounded boxes): LVGL's 4 rebuilt ~100 of them for a
+ * whole frame. 48 (~40 KB) keeps a frame's set (a whole dash: 97 -> 25 builds). */
+#undef LV_DRAW_SW_CIRCLE_CACHE_SIZE
+#define LV_DRAW_SW_CIRCLE_CACHE_SIZE 48
+/* DASH_NEON (the profile's: the T113's Cortex-A7): LVGL's NEON blends (fills, masks, images into 32-bit pixels) in place
+ * of its plain C ones; a channel may round one apart from the C path */
+#ifdef DASH_NEON
+#undef LV_USE_DRAW_SW_ASM
+#define LV_USE_DRAW_SW_ASM LV_DRAW_SW_ASM_NEON
+#endif
 /* DASH_VSYNC (the device profile's, device/<name>.mk): each frame's first flush waits for the panel's vertical blank
  * (FBIO_WAITFORVSYNC, DRM's fbdev has it; the driver stops asking if not): the F133 panel scans across the landscape
  * picture, so a frame drawn from the blank is mostly ahead of the scan (less tearing at 60 frames a second). The

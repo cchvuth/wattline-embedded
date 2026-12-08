@@ -1203,7 +1203,7 @@ static void trip_tick(const dash_state_t *s)
 	time_t t = time(NULL);
 	struct tm lt;
 	localtime_r(&t, &lt);
-	if (lt.tm_yday != trip_day) { /* a new day */
+	if (lt.tm_year >= 124 && lt.tm_yday != trip_day) { /* a new day (not while the clock still reads 1970: no RTC time yet) */
 		if (trip_day >= 0) memset(&trip[TRIP_TODAY], 0, sizeof trip[0]);
 		trip_day = lt.tm_yday, trip_dirty = true;
 	}
@@ -1295,12 +1295,21 @@ static void gside(int i, int k, const char *word, int stat, float v, float big)
 	set_text(gv[i].t[k + 4], "%s", word);
 	grun_fig(gv[i].t[k], stat, v, big, big * 0.35f);
 }
+/* [x] in [lo, hi] to a step of about half a pixel along [len] px (the arc's or bar's length): a tenth of a kW no longer
+ * redraws a gauge that would move a fiftieth of a pixel; its ends kept exact */
+static int32_t gstep(int32_t x, int32_t lo, int32_t hi, float len)
+{
+	if (x <= lo || x >= hi || len < 1) return x < lo ? lo : x > hi ? hi : x;
+	int32_t st = (int32_t)((hi - lo) * 0.5f / len);
+	return st > 1 ? lo + (x - lo + st / 2) / st * st : x;
+}
 static void garc_set(lv_obj_t *a, float v, uint32_t c, bool mag) /* [mag]: its size (a flow, speed in reverse) */
 {
 	if (!a) return;
 	int32_t lo = lv_arc_get_min_value(a), x = isnan(v) ? lo : (int32_t)lroundf((mag ? fabsf(v) : v) * 10);
-	if (x < lv_arc_get_min_value(a)) x = lv_arc_get_min_value(a);
-	if (x > lv_arc_get_max_value(a)) x = lv_arc_get_max_value(a);
+	int32_t sweep = (int32_t)lv_arc_get_bg_angle_end(a) - (int32_t)lv_arc_get_bg_angle_start(a);
+	if (sweep <= 0) sweep += 360;
+	x = gstep(x, lo, lv_arc_get_max_value(a), lv_obj_get_width(a) / 2.0f * sweep * (float)M_PI / 180);
 	if (lv_arc_get_value(a) != x) lv_arc_set_value(a, x);
 	if (!lv_color_eq(lv_obj_get_style_arc_color(a, LV_PART_INDICATOR), rgb(c))) lv_obj_set_style_arc_color(a, rgb(c), LV_PART_INDICATOR);
 }
@@ -1309,8 +1318,8 @@ static void gbar_set(lv_obj_t *b, float v, float scale, uint32_t c, bool mag)
 	if (!b) return;
 	if (!lv_color_eq(lv_obj_get_style_bg_color(b, LV_PART_INDICATOR), rgb(c))) lv_obj_set_style_bg_color(b, rgb(c), LV_PART_INDICATOR);
 	int32_t lo = lv_bar_get_min_value(b), x = isnan(v) ? lo : (int32_t)lroundf((mag ? fabsf(v) : v) * scale * 10);
-	if (x < lv_bar_get_min_value(b)) x = lv_bar_get_min_value(b);
-	if (x > lv_bar_get_max_value(b)) x = lv_bar_get_max_value(b);
+	int32_t w = lv_obj_get_width(b), h = lv_obj_get_height(b);
+	x = gstep(x, lo, lv_bar_get_max_value(b), (float)(w > h ? w : h));
 	if (lv_bar_get_value(b) != x) lv_bar_set_value(b, x, LV_ANIM_OFF);
 }
 /* What needs attention, over Bluetooth: a door, the trunk or frunk open, a tyre low, a blind spot. */
@@ -1688,9 +1697,13 @@ static void gedge(int i)
 /* ---- pages, building, showing ---- */
 static int sit_pg; /* the page automation's page, waiting to be shown (1..8; 0 none) */
 static uint32_t sit_pg_at;
+static void gw_set(int i, const dash_state_t *s);
 static void grid_show_page(int p)
 {
+	int was = grid_at;
 	grid_at = p < 0 ? 0 : p >= grid_pages ? grid_pages - 1 : p;
+	if (grid_at != was && grid_built[0]) /* its widgets as they are now (the frames update only the page shown) */
+		for (int i = 0; i < gw_n; i++) if (gv[i].card && gv[i].page == grid_at) gw_set(i, &S);
 	/* the page dots: 8 px, the page shown a 20 px pill, 12 px apart, in the foot's margin (none while editing: the toolbar's) */
 	float d = 8, pill = 20, gap = 12, x = (G.W - ((grid_pages - 1) * (d + gap) + pill)) / 2;
 	for (int k = 0; k < GRID_PAGES; k++) {
@@ -2528,8 +2541,18 @@ static void grid_set(const dash_state_t *s)
 		}
 	}
 	if (grid_undo_l) text_color(grid_undo_l, grid_can_undo ? M3_ON_SURFACE : W38);
-	for (int i = 0; i < gw_n && grid_built[0]; i++) /* (a layout committed, not built yet: its list over the old cards) */
-		if (gv[i].card) gw_set(i, s);
+	for (int i = 0; i < gw_n && grid_built[0]; i++) { /* (a layout committed, not built yet: its list over the old cards) */
+		if (!gv[i].card) continue;
+		/* the page shown alone (its words, figures and arcs: the others draw nothing, and the default has four pages); a
+		 * figure's lowest and highest kept on every page; the picture widget always (its session), every card while
+		 * editing (one dragged across the pages). A page shown gets its own at once (grid_show_page) */
+		if (gv[i].page != grid_at && gw[i].type != GW_PROJ && !grid_edit) {
+			float v = gw[i].type == GW_STAT ? s->gs[gw[i].arg[0]] : NAN;
+			if (!isnan(v)) gv[i].lo = fminf(gv[i].lo, v), gv[i].hi = fmaxf(gv[i].hi, v);
+			continue;
+		}
+		gw_set(i, s);
+	}
 	grid_region();
 	edit_resume_tick(); /* (before the picture widget's own start: one start, the mode paused) */
 	grid_aa_auto(s);

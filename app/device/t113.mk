@@ -8,6 +8,8 @@ DEVICE_CPU := -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard
 # canvas rows, not 15, so a frame takes a quarter of the passes over the widget tree, and the rotating flush copies a
 # quarter as many runs (host count: a whole-dash frame 26 -> 15 M instructions, a Settings scroll 4.6 -> 3.1 M) for
 # 338 KiB more of LVGL's heap (and its rotation buffer, as big)
-DEVICE_DEFS := -DDASH_FB_ROWS=240
+# DASH_FB_ROT: each flushed strip rotated straight into the framebuffer in tiles (port/linux/fb_rot.c; the F133's, 270
+# degrees as here), not LVGL's rotate-then-copy (two passes, a realloc per strip size). DASH_NEON: LVGL's NEON blends.
+DEVICE_DEFS := -DDASH_FB_ROWS=240 -DDASH_FB_ROT=1 -DDASH_NEON=1
 UI_GEN := ui/gen
 BUILD := build

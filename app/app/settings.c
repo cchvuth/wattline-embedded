@@ -1,6 +1,7 @@
 // See settings.h.
 #include "settings.h"
 #include <errno.h>
+#include <pthread.h>
 #include <fcntl.h>
 #include <math.h>
 #include <signal.h>
@@ -52,11 +53,73 @@ void settings_ota(const char *what) { run("/usr/sbin/dash-update", what, NULL); 
 #ifndef DASH_REBOOT_ARG
 #define DASH_REBOOT_ARG NULL
 #endif
-void settings_reboot(void) { run(DASH_REBOOT, DASH_REBOOT_ARG, NULL); }
+void settings_reboot(void) { settings_flush(); run(DASH_REBOOT, DASH_REBOOT_ARG, NULL); }   // (the last save on the card first)
 
 // Whole file, atomically: <path>.tmp written and synced, renamed over, the folder synced.
 static int put_sync(const char *dir, const char *name, const char *text, mode_t mode, bool sync);
 static int put(const char *dir, const char *name, const char *text, mode_t mode) { return put_sync(dir, name, text, mode, true); }
+// settings.conf's writer: one thread, one slot (the latest text: a save that comes while one is being written replaces
+// the one waiting, never queues behind it), put()'s two fsyncs as before, off the screen's loop.
+static pthread_mutex_t wr_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wr_go = PTHREAD_COND_INITIALIZER, wr_done = PTHREAD_COND_INITIALIZER;
+static char wr_text[12288], wr_dir[256];
+static bool wr_pending, wr_busy, wr_running;
+static int wr_failed;   // for the screen's toast (settings_failed takes it)
+static bool wr_bad;     // the last write failed: the next save writes, whatever the text
+static int last_ok;     // settings_save's last text is the file's (a load, or a failed write: not known so)
+static void *writer(void *u) {
+  (void)u;
+  static char t[sizeof wr_text];
+  char dir[sizeof wr_dir];
+  pthread_mutex_lock(&wr_mu);
+  for (;;) {
+    while (!wr_pending) pthread_cond_wait(&wr_go, &wr_mu);
+    memcpy(t, wr_text, sizeof t), memcpy(dir, wr_dir, sizeof dir);
+    wr_pending = false, wr_busy = true;
+    pthread_mutex_unlock(&wr_mu);
+    int rc = put(dir, "settings.conf", t, 0644);
+    pthread_mutex_lock(&wr_mu);
+    wr_busy = false;
+    if (rc) wr_failed = -1;
+    wr_bad = rc != 0;
+    pthread_cond_broadcast(&wr_done);
+  }
+  return NULL;
+}
+static int write_conf(const char *dir, const char *text) {   // 0 queued (or written: no thread), -1 not
+  pthread_mutex_lock(&wr_mu);
+  if (!wr_running) {
+    pthread_t th;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    wr_running = pthread_create(&th, &a, writer, NULL) == 0;
+    pthread_attr_destroy(&a);
+    if (!wr_running) {   // no thread: written here, as before
+      pthread_mutex_unlock(&wr_mu);
+      return put(dir, "settings.conf", text, 0644);
+    }
+  }
+  snprintf(wr_text, sizeof wr_text, "%s", text), snprintf(wr_dir, sizeof wr_dir, "%s", dir);
+  wr_pending = true;
+  pthread_cond_signal(&wr_go);
+  pthread_mutex_unlock(&wr_mu);
+  return 0;
+}
+int settings_failed(void) {
+  pthread_mutex_lock(&wr_mu);
+  int f = wr_failed;
+  wr_failed = 0;
+  pthread_mutex_unlock(&wr_mu);
+  return f;
+}
+int settings_flush(void) {
+  pthread_mutex_lock(&wr_mu);
+  while (wr_pending || wr_busy) pthread_cond_wait(&wr_done, &wr_mu);
+  pthread_mutex_unlock(&wr_mu);
+  return settings_failed();
+}
+
 bool settings_aa_kept(void) {
   char p[256];
   if (!settings_root) return false;
@@ -116,6 +179,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
   snprintf(st->panda_host, sizeof st->panda_host, "%s", cf->panda_host);
   st->panda_port = cf->panda_port;
   settings_car_saved = false;
+  last_ok = 0;   // the file as loaded may differ from the last text written (a hand edit): the next save writes
   char path[256], line[8192];   // (the grid's line is long)
   FILE *f;
   if (settings_root) {
@@ -140,6 +204,7 @@ void settings_load(dash_settings_t *st, const conf_t *cf) {
         else if (!strcmp(k, "ota_auto")) st->ota_auto = v;   // S99ota reads it from the file too
         else if (!strcmp(k, "aa_low_res")) st->aa_low_res = v;   // aa reads it from the file at each connection
         else if (!strcmp(k, "show_fps")) st->show_fps = v;
+        else if (!strcmp(k, "frames60")) st->frames60 = v;   // (not the old fps60 line, which stays ignored)
         else if (!strcmp(k, "car_outline")) st->car_outline = v;
         else if (!strcmp(k, "save_logs")) st->save_logs = v;   // S02sd (F133) and S05data (T113) read it from the file
         else if (!strcmp(k, "unit_miles")) st->unit_miles = v < 0 ? -1 : !!v;
@@ -266,6 +331,7 @@ int settings_save(dash_settings_t *st) {
            kCars[now.car >= 0 && now.car < CAR_COUNT ? now.car : CAR_FALLBACK].id, now.sparse, now.wifi_first,
            strchr(now.tz, '\n') ? "UTC0" : now.tz, strchr(now.panda_host, '\n') ? "192.168.4.1" : now.panda_host,
            now.panda_port, now.ota_auto, now.aa_low_res, now.unit_miles, now.unit_f, now.unit_psi, now.show_fps, now.save_logs, now.car_outline);
+  if (now.frames60) strcat(text, "frames60 = 1\n");   // written only when on: the default file as before
   if (now.basic || memcmp(now.cards, kCards, sizeof kCards)) {   // the phone layout's, once off its full layout (the Dash
     size_t k = strlen(text);                                      // never moves them: its file as before)
     snprintf(text + k, sizeof text - k, "basic = %d\ncards = %d, %d, %d, %d\n", now.basic, now.cards[0], now.cards[1],
@@ -291,7 +357,16 @@ int settings_save(dash_settings_t *st) {
     size_t k = strlen(text);
     snprintf(text + k, sizeof text - k, "trip = %s\n", now.trip);
   }
-  if (!(rc |= put(settings_root, "settings.conf", text, 0644))) settings_car_saved = true;
+  // what was last written: not again (a tap that changed nothing, the trips' save with no new count); a failed write
+  // is written again
+  static char last[sizeof text];
+  pthread_mutex_lock(&wr_mu);
+  if (wr_bad) last_ok = 0;
+  pthread_mutex_unlock(&wr_mu);
+  if (!last_ok || strcmp(last, text)) {
+    if (!(rc |= write_conf(settings_root, text))) snprintf(last, sizeof last, "%s", text), last_ok = 1;
+  }
+  if (!rc) settings_car_saved = true;
   if (wifi) {
     char dir[256];
     snprintf(dir, sizeof dir, "%s/wifi", settings_root);

@@ -219,8 +219,8 @@ int wifi_join(int64_t now, const char **why) {
     bool ipv4 = exists && wifi_has_addr();
     const char *ws = exists ? wpa_look() : NULL;
     state = wifi_join_of(&t, exists, oper, ipv4, ws, &said);
-    bool ssh_on; int ssh_open;
-    ssh_look(&ssh_on, &ssh_open);
+    static bool ssh_on; static int ssh_open, ssh_n;
+    if (ssh_n++ % 3 == 0) ssh_look(&ssh_on, &ssh_open);   // every third look (4.5 s): the icon's SSH, held 10 s anyway
     static int held; static int64_t held_until;   // a session just closed reads as open 10 s more: no 1/0 flicker
     if (ssh_open >= held) held = ssh_open, held_until = now + 10000;
     else if (now < held_until) ssh_open = held;

@@ -459,6 +459,7 @@ static struct {
 	float ox, oy;      /* the picture in the group, which reaches past it for the beams and glows */
 	int car_type;
 	bool outline; /* built as the outline (ST.car_outline then) */
+	lv_obj_t *turn[2][4]; /* the turn lamps, a band of lit rows each (turn_bands) */
 } cab;
 
 /* the route column */
@@ -776,6 +777,29 @@ static void figure_ext(lv_event_t *e)
 		m = LV_MAX(m, LV_MAX(LV_MAX(-g.ofs_x, g.ofs_x + g.box_w - g.adv_w), LV_MAX(-top, top + g.box_h - f->line_height)));
 	}
 	*(int32_t *)lv_event_get_param(e) = m; /* in place of the label's own: a larger one would be kept */
+}
+/* A figure's label cut to its characters' ink rows (the digits, '.', '-', the em dash, as figure_ext): negative padding
+ * the empty rows above and below them, so a new figure redraws its ink's height, not the line's (the speed's 204 px
+ * figure: 151 of 239 rows). Returns the rows cut from the top: the label placed that much lower keeps its text put. */
+static int32_t figure_crop(lv_obj_t *l)
+{
+	const lv_font_t *f = lv_obj_get_style_text_font(l, 0);
+	static const lv_font_t *was;
+	static int32_t t, b;
+	if (f != was) {
+		static const uint32_t ch[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '-', 0x2014};
+		int32_t top = f->line_height, bot = f->line_height;
+		for (size_t i = 0; i < sizeof ch / sizeof ch[0]; i++) {
+			lv_font_glyph_dsc_t g;
+			if (!lv_font_get_glyph_dsc(f, &g, ch[i], 0)) continue;
+			int32_t gt = f->line_height - f->base_line - g.box_h - g.ofs_y; /* its box's top in the line (lv_draw_label) */
+			top = LV_MIN(top, gt), bot = LV_MIN(bot, f->line_height - (gt + g.box_h));
+		}
+		was = f, t = LV_MAX(0, top), b = LV_MAX(0, bot);
+	}
+	SET_NUM(l, lv_obj_get_style_pad_top, lv_obj_set_style_pad_top, -t);
+	SET_NUM(l, lv_obj_get_style_pad_bottom, lv_obj_set_style_pad_bottom, -b);
+	return t;
 }
 static void figure_font(lv_obj_t *l, const lv_font_t *f)
 {
@@ -1265,8 +1289,8 @@ static void ap_blink_cb(lv_timer_t *t)
 }
 
 /* ---------- build ---------- */
-static const lv_image_dsc_t *chip_icons[CHIPS] = {&ic_trunk, &ic_mirror, &ic_door_fl, &ic_door_rl, &ic_charge_port, &ic_massage,
-						  &ic_frunk, &ic_recirc, &ic_door_fr, &ic_door_rr, &ic_interior, &ic_massage};
+static const lv_image_dsc_t *chip_icons[CHIPS] = {&ic_trunk, &ic_mirror, &ic_door_fl, &ic_door_rl, &ic_charge_port, &ic_a_massage_l,
+						  &ic_frunk, &ic_recirc, &ic_door_fr, &ic_door_rr, &ic_interior, &ic_a_massage_r};
 
 /* Each side column: its chips, then the links (left) or the car panel button (right), spaced evenly in the full
  * height. */
@@ -1611,6 +1635,13 @@ static void set_chips(const dash_state_t *s)
 			img_src(c->icon, chip_icons[i]);
 			align(c->icon, LV_ALIGN_CENTER, 0, 0);
 		}
+		if (i == CHIP_MASSAGE_L || i == CHIP_MASSAGE_R) { /* the car panel's own icon for it, its side in it: one look for
+		                                                     * one function (its glyph and an L or R under it before) */
+			const lv_image_dsc_t *mi = i == CHIP_MASSAGE_L ? &ic_a_massage_l : &ic_a_massage_r;
+			img_src(c->icon, mi);
+			lv_image_set_scale(c->icon, (uint32_t)(256 * PC(24) / mi->header.h + 0.5f));
+			align(c->icon, LV_ALIGN_CENTER, 0, 0);
+		}
 		show(c->word, false), show(c->icon, true);
 		bool on = lit[i] && s->live;
 		int level = 0;
@@ -1621,10 +1652,6 @@ static void set_chips(const dash_state_t *s)
 			level = co2 >= 2500 ? 2 : co2 >= 1500 ? 1 : 0;
 			if (co2 >= 0) set_text(c->note, "%d", co2);
 			else set_text(c->note, "");
-		}
-		if (i == CHIP_MASSAGE_L || i == CHIP_MASSAGE_R) { /* which seat: L or R under it */
-			note = true;
-			set_text(c->note, i == CHIP_MASSAGE_L ? "L" : "R");
 		}
 		uint32_t f = level == 2 ? ALERT : level == 1 ? WARN : LIT;
 		uint32_t col = on && level < 2 ? BLACK : WHITE;
@@ -1637,7 +1664,7 @@ static void set_chips(const dash_state_t *s)
 		icon_color(c->icon, col);
 		show(c->note, note);
 		if (note) {
-			img_src(c->icon, i == CHIP_RECIRC ? &ic_recirc_s : &ic_massage_s);
+			img_src(c->icon, &ic_recirc_s); /* (the recirculation's CO2: the one chip with a figure under it) */
 			text_color(c->note, note_col);
 			/* 22 dp glyph over an 11 dp figure, the pair centred */
 			float gh = PC(22), th = lv_font_get_line_height(lv_obj_get_style_text_font(c->note, 0)) * 1.1f / 1.172f;
@@ -1868,6 +1895,45 @@ static lv_obj_t *layer_img(const ui_layer_t *l)
 	return i;
 }
 
+/* A turn lamp's picture as its bands of lit rows, each an image of its own over the same pixels: a blink then redraws
+ * those rows, not the whole 67x360 box (the car's middle, seats and air pills, under it). Up to 4 bands (gaps of 6 rows
+ * or less merged); the rest of the picture is transparent, so what is drawn is the same. */
+static lv_image_dsc_t turn_dsc[2][4];
+static void turn_bands(int side, const ui_layer_t *l)
+{
+	memset(cab.turn[side], 0, sizeof cab.turn[side]);
+	if (!l->img) return;
+	const lv_image_dsc_t *d = l->img;
+	int y0[8], y1[8], n = 0, h = d->header.h, w = d->header.w, st = d->header.stride;
+	for (int y = 0; y < h; y++) {
+		bool lit = false;
+		for (int x = 0; x < w && !lit; x++) lit = d->data[y * st + x * 4 + 3] != 0;
+		if (!lit) continue;
+		if (n && y - y1[n - 1] <= 7) y1[n - 1] = y;
+		else if (n < 8) y0[n] = y1[n] = y, n++;
+		else y1[n - 1] = y;
+	}
+	while (n > 4) {   /* the two nearest bands merged */
+		int k = 1;
+		for (int i = 2; i < n; i++) if (y0[i] - y1[i - 1] < y0[k] - y1[k - 1]) k = i;
+		y1[k - 1] = y1[k];
+		for (int i = k; i < n - 1; i++) y0[i] = y0[i + 1], y1[i] = y1[i + 1];
+		n--;
+	}
+	for (int i = 0; i < n; i++) {
+		lv_image_dsc_t *b = &turn_dsc[side][i];
+		*b = *d;
+		b->header.h = y1[i] - y0[i] + 1;
+		b->data = d->data + y0[i] * st, b->data_size = b->header.h * st;
+		lv_obj_t *o = lv_image_create(cab.grp);
+		lv_obj_remove_style_all(o);
+		lv_image_set_src(o, b);
+		lv_obj_set_pos(o, ri(cab.ox + l->x), ri(cab.oy + l->y + y0[i]));
+		lv_obj_set_hidden(o, true);
+		cab.turn[side][i] = o;
+	}
+}
+
 static void cabin_build(int type)
 {
 	const ui_car_pics_t *p = &ui_car_pics[type];
@@ -1899,7 +1965,9 @@ static void cabin_build(int type)
 	}
 	cab.drl_glow = layer_img(&p->drl_glow);
 	cab.drl = layer_img(&p->drl);
-	for (int i = L_FRONT_DRL; i <= L_TURN_R; i++) cab.light[i] = layer_img(&p->light[i]);
+	for (int i = L_FRONT_DRL; i < L_TURN_L; i++) cab.light[i] = layer_img(&p->light[i]);
+	cab.light[L_TURN_L] = cab.light[L_TURN_R] = NULL; /* (a rebuild's old ones are gone with the clean): their bands instead */
+	turn_bands(0, &p->light[L_TURN_L]), turn_bands(1, &p->light[L_TURN_R]);
 	/* tyres: the psi on the body over each wheel */
 	for (int i = 0; i < 4; i++) {
 		cab.tyre_box[i] = box(cab.grp); /* a dark pill under the pair, as the rows' air */
@@ -1958,6 +2026,8 @@ static void set_cabin(const dash_state_t *s, float cx, float top)
 	};
 	for (int i = 0; i < 12; i++)
 		if (cab.light[i]) show(cab.light[i], live && want[i]);
+	for (int k = 0; k < 2; k++)   /* the turn lamps' bands */
+		for (int b = 0; b < 4; b++) if (cab.turn[k][b]) show(cab.turn[k][b], live && want[L_TURN_L + k]);
 	if (cab.drl) {
 		show(cab.drl, live && front);
 		show(cab.drl_glow, live && front);
@@ -2208,7 +2278,7 @@ static void set_ring(const dash_state_t *s)
 		dy = G.D / 2 + g0.ofs_y + g0.box_h / 2.0f - base;                    /* so the figures sit in the middle */
 	base += dy;
 	ring_figs_geom(dy); /* size the limit sign and the motor readouts to the current ring (full or the strip) */
-	put_text(speed_l, 1, xc, base, G.D);
+	put_text(speed_l, 1, xc, base + figure_crop(speed_l), G.D); /* (its box cut to the digits' ink: lower by what was cut) */
 	set_text(unit_l, "%s", charge || wall ? "kW" : s->kph ? "km/h" : "mph");
 	float unit_base = top + bh + ascent(fu) + dy;
 	put_text(unit_l, 1, xc + PR(sp ? 2 : 3) / 2, unit_base, G.D);
@@ -2661,7 +2731,15 @@ static void set_g(const dash_state_t *s, float cx)
 		/* its foot just above the brake glow at the screen's foot (red on red would not read), its top under the g figures */
 		float ty = fminf(lab_y - PG(2), G.H - px(45) - px(3) - TYRES_H);
 		place(brake_car, cx - side / 2, ty, side, TYRES_H);
-		if (CHANGED(brake_nm) || CHANGED(steer_deg) || CHANGED(car)) lv_obj_invalidate(brake_car);
+		/* redrawn when what it shows changes: each wheel's figure (its bar moves under a pixel a per cent), the fronts' turn
+		 * to a quarter degree (a tenth of a pixel at a corner), the car; not at every float's wobble */
+		static int key[6] = {INT_MIN};
+		int k[6] = {(int)lroundf(road_deg(s) * 4), s->car};
+		for (int i = 0; i < 4; i++) {   /* (above 0 apart from 0: the outline goes red at any torque, the figure rounds) */
+			float p = wheel_pct(s->brake_nm[i]);
+			k[2 + i] = isnan(p) ? -1 : p > 0 ? (int)lroundf(p) + 1 : 0;
+		}
+		if (memcmp(k, key, sizeof k)) memcpy(key, k, sizeof k), lv_obj_invalidate(brake_car);
 	}
 	if (bar && !tyres) {
 		float pct = braking ? s->brake_pct : s->pedal_pct;
@@ -2837,7 +2915,7 @@ static char shown_nearby[DASH_NEARBY][33];     /* the Nearby rows as drawn (a ta
 static lv_obj_t *tip, *snack, *snack_wheel, *snack_text;
 static lv_obj_t *project, *project_video, *pj_hint, *pj_gear, *pj_bar, *pj_bar_fill, *pj_soc, *pj_cold, *pj_range,
 	*pj_belt, *pj_grip, *pj_info, *pj_exit;
-static lv_obj_t *panel, *panel_msg, *settings, *set_dlg, *set_status, *set_step, *set_wheel, *set_sw[15], *set_car_btn[6], *set_slider, *set_bl_note, *set_offset, *set_offset_note, *net_list, *near_list, *net_edit, *net_ta[2],
+static lv_obj_t *panel, *panel_msg, *settings, *set_dlg, *set_status, *set_step, *set_wheel, *set_sw[16], *set_car_btn[6], *set_slider, *set_bl_note, *set_offset, *set_offset_note, *net_list, *near_list, *net_edit, *net_ta[2],
 	*net_kb, *net_err, *set_bt_line, *set_wifi_line, *set_net_line, *set_car_ask, *set_tz_btn, *set_host_l, *set_grid_btn, *set_grid_bg_btn;
 enum { HOST_SLOT = -2 }; /* edit_slot: the editor holds the Panda's address, not a network */
 static lv_timer_t *tip_timer;
@@ -3908,6 +3986,7 @@ static void switch_changed(lv_event_t *e)
 	else if (i == 12) ST.show_fps = on, fps_show();
 	else if (i == 13) ST.save_logs = on;
 	else if (i == 14) ST.car_outline = on;
+	else if (i == 15) ST.frames60 = on;
 	else ST.follow_car = on, slider_look();
 	save(DASH_SETTINGS_SAVE);
 }
@@ -4512,6 +4591,7 @@ static void settings_build(void)
 	switch_note_row(c, "Record drives", "CAN and Commander data to the card, for replays at the desk", 4, cw);
 	switch_note_row(c, "Save logs", "To the card, for reading a drive afterwards. Off: no logs at all, sparing the card. From the next start", 13, cw);
 	switch_row(c, "Show frames per second", 12, cw);
+	switch_note_row(c, "60 frames a second", "Smoother where the panel keeps up, more work for the Dash", 15, cw);
 	tab_select(set_tab);
 	show(settings, false);
 }
@@ -4904,6 +4984,7 @@ void dash_ui_show(int v)
 		lv_obj_set_state(set_sw[12], LV_STATE_CHECKED, ST.show_fps);
 		lv_obj_set_state(set_sw[13], LV_STATE_CHECKED, ST.save_logs);
 		lv_obj_set_state(set_sw[14], LV_STATE_CHECKED, ST.car_outline);
+		lv_obj_set_state(set_sw[15], LV_STATE_CHECKED, ST.frames60);
 		/* the units as shown now, until switched (panda.dart's toggles) */
 		units_sw(&S);
 		forget_reset(&fg_cmdr, true), forget_reset(&fg_aa, true), forget_reset(&fg_restart, true);
@@ -5760,7 +5841,7 @@ void dash_ui_set(const dash_state_t *s)
 		set_snack(s); /* a button's press: what came of it; the approval's step */
 		if (G.phone && card_slot[DASH_CARD_CAR] >= 0) { /* the car's card: its path lines, as on the dash */
 			lv_obj_update_layout(project);
-			steer_dirty(s, CHANGED(steer_deg) || CHANGED(car) || CHANGED(gear));
+			steer_dirty(s, CHANGED(car) || CHANGED(gear)); /* (the dots' memo and sum catch every visible move) */
 		}
 		P = *s;
 		first = false;
@@ -5813,11 +5894,20 @@ void dash_ui_set(const dash_state_t *s)
 		w[0] = ui_car_pics[DASH_CAR_Y7].car->header.w + 2 * cb(6);
 		w[1] = route ? G.card_w : 0;
 		w[2] = 2 * (G.r + G.aw / 2);
-		lv_text_get_size(&t1, "88.8 kW", FS(REGULAR, 16, UI_S_FIG), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-		lv_text_get_size(&t2, "35 min   12:51 AM", FS(REGULAR, 18, UI_S_FIG), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		/* four sample texts' widths: measured once per font (their fonts change only with the layout) */
+		static const lv_font_t *wf[4];
+		static int32_t ww[4];
+		const lv_font_t *nf[4] = {FS(REGULAR, 16, UI_S_FIG), FS(REGULAR, 18, UI_S_FIG), FS(REGULAR, 16, UI_S_FIG), FS(REGULAR, 12, UI_S_FIG)};
+		static const char *const wt[4] = {"88.8 kW", "35 min   12:51 AM", "0.88 g", "PEAK 0.88"};
+		for (int k = 0; k < 4; k++)
+			if (wf[k] != nf[k]) {
+				lv_point_t pt;
+				lv_text_get_size(&pt, wt[k], nf[k], k == 3 ? ri(PF(0.8)) : 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+				wf[k] = nf[k], ww[k] = pt.x;
+			}
+		t1.x = ww[0], t2.x = ww[1];
 		w[3] = fmaxf(104 * q, fmaxf(PF(104) + t1.x, t2.x));
-		lv_text_get_size(&t1, "0.88 g", FS(REGULAR, 16, UI_S_FIG), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-		lv_text_get_size(&t2, "PEAK 0.88", FS(REGULAR, 12, UI_S_FIG), ri(PF(0.8)), 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		t1.x = ww[2], t2.x = ww[3];
 		w[4] = bt_brakes(s) ? brakes_w() /* Bluetooth alone: the brakes in the ball's place */
 		       : s->wifi_live && !s->charging ? fmaxf(PG(72), fmaxf(t1.x, t2.x)) : 0; /* the ball over its figures, in P too */
 		for (int i = 0; i < 5; i++) sum += w[i];
@@ -5866,7 +5956,7 @@ void dash_ui_set(const dash_state_t *s)
 	set_touch(s);
 	/* last, on this frame's layout (the car placed, the chips and the route card where the draw will find them) */
 	lv_obj_update_layout(root);
-	steer_dirty(s, CHANGED(steer_deg) || CHANGED(car) || CHANGED(gear));
+	steer_dirty(s, CHANGED(car) || CHANGED(gear)); /* (the dots' memo and sum catch every visible move: not a float's wobble) */
 	P = *s;
 	first = false;
 }

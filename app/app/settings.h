@@ -1,7 +1,7 @@
 // The settings screen's values, kept on /data (R3's writable mount) when there is one, else in memory only (the Mac):
 //   <root>/settings.conf        minor_figures, clock_24h, brightness_pct, follow_car, ssh, record, car, sparse,
 //                               wifi_first, tz, panda_host, panda_port, ota_auto, aa_low_res,
-//                               unit_miles, unit_f, unit_psi (-1 untouched), show_fps;
+//                               unit_miles, unit_f, unit_psi (-1 untouched), show_fps, frames60 (only when on);
 //                               the phone layout's (the F133's), written once moved off their defaults: basic, cards,
 //                               split_card, ring_page   (key = value)
 //   <root>/tyres                the last tyre pressures, for the next start
@@ -24,7 +24,12 @@ extern const char *settings_ssh_pid;   // Dropbear's pid file: a live one loads 
 void settings_load(dash_settings_t *st, const conf_t *cf);   // what was saved, else dash.conf's; passes come back ""
 // Takes the screen's save: a network's "" pass keeps the one on file. Writes what changed, then applies it (WiFi
 // list -> settings_wifi_cmd, SSH -> on/off cmd). Clears the typed passes in st. 0 ok, -1 a write failed (logged).
+// settings.conf goes to a writer thread (its fsyncs off the screen's loop: ~0.5 s on a slow card), the latest text kept
+// if saves come faster than the card, and none when the text is what was last written; its failure comes from
+// settings_failed. The networks and the SSH switch are written and run here (rare, parked).
 int settings_save(dash_settings_t *st);
+int settings_failed(void);    // -1 once a settings.conf write failed since the last call (the screen's toast), else 0
+int settings_flush(void);     // waits until settings.conf is on the card (before a restart, at stop); settings_failed's
 void settings_refresh(dash_settings_t *st);   // as the screen opens: SSH on if Dropbear runs (the pairing turns it on)
 void settings_aa_extra(void);         // the second projection button: settings_aa_cmd extra (its stop: settings_aa(false))
 void settings_wifi_rejoin(void);      // run settings_wifi_cmd start: the saved networks joined anew (a stuck DHCP)
