@@ -22,8 +22,9 @@
 #undef LV_DRAW_SW_CIRCLE_CACHE_SIZE
 #define LV_DRAW_SW_CIRCLE_CACHE_SIZE 48
 /* DASH_NEON (the profile's: the T113's Cortex-A7): LVGL's NEON blends (fills, masks, images into 32-bit pixels) in place
- * of its plain C ones; a channel may round one apart from the C path */
-#ifdef DASH_NEON
+ * of its plain C ones; a channel may round one apart from the C path. Only where the compiler has NEON: the device's
+ * build and an ARM host's, not an x86 host's (the CI's headless build of this profile: no arm_neon.h there) */
+#if defined(DASH_NEON) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
 #undef LV_USE_DRAW_SW_ASM
 #define LV_USE_DRAW_SW_ASM LV_DRAW_SW_ASM_NEON
 #endif
