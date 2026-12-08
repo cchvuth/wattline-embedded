@@ -10,6 +10,7 @@
 #include "project_region.h"    /* the phone picture's rectangle, shared with the AA receiver */
 #include "src/draw/lv_draw_image_private.h"      /* the wheel scaled once (wheel_2x): LVGL's transform, */
 #include "src/draw/sw/lv_draw_sw.h"              /* its area and the decoded image */
+#include "src/draw/sw/lv_draw_sw_mask_private.h" /* a stadium's ends made once (stadium_cap): LVGL's radius masks */
 #include "src/image/lv_image_decoder_private.h"
 #include "src/indev/lv_indev_private.h"          /* where a swipe began (swipe) */
 #include "src/display/lv_display_private.h"      /* the frame counter's label and its data (fps_show) */
@@ -255,7 +256,8 @@ static bool icon_scaled(lv_obj_t *img, const lv_image_dsc_t *src, uint32_t scale
 		if (n == (int)(sizeof tab / sizeof *tab) || lv_image_decoder_open(&dec, src, NULL) != LV_RESULT_OK) return false;
 		lv_draw_image_dsc_t d; /* as lv_image draws it: scaled about its middle, anti-aliased */
 		lv_draw_image_dsc_init(&d);
-		d.src = src, d.scale_x = d.scale_y = (int32_t)scale, d.pivot = (lv_point_t){w / 2, h / 2}, d.antialias = 1;
+		d.src = src, d.scale_x = d.scale_y = (int32_t)scale, d.antialias = 1;
+		d.pivot = (lv_point_t){(w - 1) / 2, (h - 1) / 2}; /* (lv_image's own: half of w - 1, an even size's too) */
 		lv_area_t a;
 		lv_image_buf_get_transformed_area(&a, w, h, 0, (int32_t)scale, (int32_t)scale, &d.pivot);
 		int32_t bw = lv_area_get_width(&a), bh = lv_area_get_height(&a);
@@ -1007,6 +1009,7 @@ static void gball_draw(lv_event_t *e)
 		lv_draw_fill_dsc_init(&fd);
 		fd.color = rgb(ACCENT);
 		const lv_area_t *clip = &layer->_clip_area; /* only the rows in the part being redrawn: three fills a row */
+		lv_area_t run = {0, 0, -1, -1}; /* the rows gathered into one fill (none yet) */
 		for (int y = LV_MAX((int)floorf(cy - b), clip->y1); y <= LV_MIN((int)ceilf(cy + ac), clip->y2); y++) {
 			float dy = y + 0.5f - cy, ry = dy < 0 ? b : ac;
 			if (ry <= 0 || fabsf(dy) > ry) continue;
@@ -1014,11 +1017,16 @@ static void gball_draw(lv_event_t *e)
 			/* the row's ends shaded by coverage, so the edge is smooth */
 			int x0 = (int)ceilf(cx - hw), x1 = (int)floorf(cx + hw) - 1;
 			/* (each only where the part being redrawn reaches it across too: the dot's trail redraws one side of the
-			 * ball, and every fill is a task of its own: over a hundred a frame on the move) */
-			if (x1 >= x0 && x0 <= clip->x2 && x1 >= clip->x1) {
-				fd.opa = 102;
-				lv_area_t row = {x0, y, x1, y};
-				lv_draw_fill(layer, &fd, &row);
+			 * ball, and every fill is a task of its own: over a hundred a frame on the move. Rows that span the same
+			 * of that part go as one fill: in the trail's small boxes most do) */
+			lv_area_t row = {LV_MAX(x0, clip->x1), y, LV_MIN(x1, clip->x2), y};
+			if (x1 >= x0 && row.x1 <= row.x2) {
+				if (run.y2 == y - 1 && run.x1 == row.x1 && run.x2 == row.x2) run.y2 = y;
+				else {
+					fd.opa = 102;
+					if (run.y2 >= run.y1) lv_draw_fill(layer, &fd, &run);
+					run = row;
+				}
 			}
 			float cov = x0 - (cx - hw);
 			fd.opa = (lv_opa_t)(102 * cov);
@@ -1026,6 +1034,8 @@ static void gball_draw(lv_event_t *e)
 			if (fd.opa && e1.x1 >= clip->x1 && e1.x1 <= clip->x2) lv_draw_fill(layer, &fd, &e1);
 			if (fd.opa && e2.x1 >= clip->x1 && e2.x1 <= clip->x2) lv_draw_fill(layer, &fd, &e2);
 		}
+		fd.opa = 102;
+		if (run.y2 >= run.y1) lv_draw_fill(layer, &fd, &run);
 	}
 	float gk = fmaxf(1, r / px(35)); /* the dot grows with the meter, never under the 72 dp one's */
 	float pts[TRAIL][2];
@@ -3700,6 +3710,77 @@ static void set_project(const dash_state_t *s)
 	show(pj_info, n > 0);
 }
 
+/* A stadium's outline from its two ends, made once per height and width with LVGL's own radius masks, and two plain
+ * fills between them. As a border with a radius LVGL builds two masks for every row of both ends at every draw (a
+ * stadium's corners are its whole height): a third of each scrolled frame of the car's panel, some twenty buttons in
+ * view. One end (right: the other), h rows of h / 2 pixels, A8; NULL when the table or the memory is full. */
+static const lv_image_dsc_t *stadium_cap(int32_t h, int32_t bw, int right)
+{
+	static struct { int32_t h, bw; lv_image_dsc_t d[2]; } tab[8];
+	static int n;
+	int k = 0;
+	while (k < n && (tab[k].h != h || tab[k].bw != bw)) k++;
+	if (k == n) {
+		int32_t r = h / 2, w = 2 * h, rin = r - bw < 0 ? 0 : r - bw; /* (a stadium 2 h wide: both ends whole) */
+		uint8_t *row = n < 8 && r > 0 ? lv_malloc((size_t)w) : NULL, *px = row ? lv_malloc((size_t)2 * r * h) : NULL;
+		if (!px) { if (row) lv_free(row); return NULL; }
+		lv_area_t out = {0, 0, w - 1, h - 1}, in = {bw, bw, w - 1 - bw, h - 1 - bw};
+		lv_draw_sw_mask_radius_param_t mi, mo; /* as LVGL's border: inside the outer round, outside the inner */
+		lv_draw_sw_mask_radius_init(&mi, &in, rin, true);
+		lv_draw_sw_mask_radius_init(&mo, &out, r, false);
+		void *ml[3] = {&mi, &mo, NULL};
+		for (int32_t y = 0; y < h; y++) {
+			lv_memset(row, 0xff, (size_t)w);
+			if (lv_draw_sw_mask_apply(ml, row, 0, y, w) == LV_DRAW_SW_MASK_RES_TRANSP) lv_memzero(row, (size_t)w);
+			lv_memcpy(px + y * r, row, (size_t)r), lv_memcpy(px + (size_t)r * h + y * r, row + w - r, (size_t)r);
+		}
+		lv_free(row);
+		lv_draw_sw_mask_free_param(&mi), lv_draw_sw_mask_free_param(&mo);
+		tab[n].h = h, tab[n].bw = bw;
+		for (int i = 0; i < 2; i++)
+			tab[n].d[i] = (lv_image_dsc_t){.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = r, .h = h,
+								  .stride = r}, .data_size = (uint32_t)(r * h), .data = px + (size_t)i * r * h};
+		n++;
+	}
+	return &tab[k].d[right];
+}
+/* drawn after the object's own fill: the ends as pictures in the border's colour, the top and bottom edges between */
+static void stadium_draw(lv_event_t *e)
+{
+	lv_obj_t *o = lv_event_get_target(e);
+	lv_layer_t *layer = lv_event_get_layer(e);
+	lv_area_t c;
+	lv_obj_get_coords(o, &c);
+	int32_t h = lv_area_get_height(&c), r = h / 2, bw = lv_obj_get_style_border_width(o, 0);
+	lv_color_t col = lv_obj_get_style_border_color(o, 0);
+	lv_opa_t op = lv_obj_get_style_border_opa(o, 0);
+	if (bw <= 0 || op <= LV_OPA_MIN) return;
+	const lv_image_dsc_t *l = lv_area_get_width(&c) >= 2 * r ? stadium_cap(h, bw, 0) : NULL;
+	if (!l) { /* (narrower than a stadium, or no ends to be had: LVGL's own border, as before) */
+		lv_draw_border_dsc_t bd;
+		lv_draw_border_dsc_init(&bd);
+		bd.color = col, bd.opa = op, bd.width = bw, bd.radius = LV_RADIUS_CIRCLE, bd.side = LV_BORDER_SIDE_FULL;
+		lv_draw_border(layer, &bd, &c);
+		return;
+	}
+	lv_draw_image_dsc_t d;
+	lv_draw_image_dsc_init(&d);
+	d.recolor = col, d.recolor_opa = LV_OPA_COVER, d.opa = op;
+	lv_area_t a = {c.x1, c.y1, c.x1 + r - 1, c.y2};
+	d.src = l;
+	lv_draw_image(layer, &d, &a);
+	a = (lv_area_t){c.x2 - r + 1, c.y1, c.x2, c.y2};
+	d.src = stadium_cap(h, bw, 1);
+	lv_draw_image(layer, &d, &a);
+	if (c.x2 - r < c.x1 + r) return;
+	lv_draw_fill_dsc_t f;
+	lv_draw_fill_dsc_init(&f);
+	f.color = col, f.opa = op;
+	a = (lv_area_t){c.x1 + r, c.y1, c.x2 - r, c.y1 + bw - 1};
+	lv_draw_fill(layer, &f, &a);
+	a = (lv_area_t){c.x1 + r, c.y2 - bw + 1, c.x2 - r, c.y2};
+	lv_draw_fill(layer, &f, &a);
+}
 static lv_obj_t *outlined(lv_obj_t *parent, const lv_image_dsc_t *ic, const char *text, lv_event_cb_t cb, intptr_t arg)
 {
 	/* OutlinedButton(.icon): 40 dp, a stadium, white on a white70 side, 18 dp icon, 14 sp label (w500) */
@@ -3709,8 +3790,14 @@ static lv_obj_t *outlined(lv_obj_t *parent, const lv_image_dsc_t *ic, const char
 	lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
 	border(b, W70, PB(1));
 	pressed_look(b, 0x1FFFFFFF);
-	lv_obj_set_style_pad_left(b, ri(PB(ic ? 16 : 24)), 0);
-	lv_obj_set_style_pad_right(b, ri(PB(24)), 0);
+	/* its outline is stadium_draw's: the border's colour and width stay its style (border() sets them, the chosen
+	 * car's too) and are read there, but no side of it is LVGL's to draw; the padding takes its place in the layout */
+	int32_t bw = lv_obj_get_style_border_width(b, 0);
+	lv_obj_set_style_border_side(b, LV_BORDER_SIDE_NONE, 0);
+	lv_obj_add_event_cb(b, stadium_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+	lv_obj_set_style_pad_ver(b, bw, 0);
+	lv_obj_set_style_pad_left(b, ri(PB(ic ? 16 : 24)) + bw, 0);
+	lv_obj_set_style_pad_right(b, ri(PB(24)) + bw, 0);
 	lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(b, ri(PB(8)), 0);
@@ -5954,8 +6041,11 @@ void dash_ui_set(const dash_state_t *s)
 	 * below). Hidden for it, the whole dash was set and drawn in its place for a frame (never kept up under the grid:
 	 * the heaviest frame there is) and showed dimmed round the dialog, not the grid the driver came from. Not with
 	 * the phone's picture in a widget: its hide below takes the picture's touches back. */
-	if (view == DASH_VIEW_SETTINGS && grid_shown && !gpj) {
+	if ((view == DASH_VIEW_SETTINGS || view == DASH_VIEW_NETWORK || view == DASH_VIEW_PAIR) && grid_shown && !gpj) {
+		/* (the network's editor and the pairing page, opened from the settings: opaque over the grid, and back to the
+		 * settings over it) */
 		if (grid_edit) grid_edit = false, grid_toolbar(false); /* (its toolbar is on the top layer: over the dialog) */
+		grid_rebuild(); /* (the edit mode ended, by its toolbar's Settings too: its cards' handles not left round the dialog) */
 		show(glow_b, s->live && s->braking);
 		gpic_auto = -1, grid_region(), edit_resume_tick(), grid_pj_visible(); /* as the grid's hide: no picture offered meanwhile */
 		set_touch(s);

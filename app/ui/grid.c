@@ -1705,8 +1705,17 @@ static void grid_build_page(int p)
 {
 	if (p < 0 || p >= GRID_PAGES || !grid_page[p] || page_built[p]) return;
 	page_built[p] = true;
+	/* its hundreds of style sets each looked for the part of the screen to redraw: the page whole, once, after them
+	 * (none for a page not shown). What was waiting to be laid out elsewhere goes first, its own redraws still asked for
+	 * (a scaled image lays the whole screen out as it is made) */
+	lv_obj_update_layout(grid_page[p]);
+	lv_display_t *d = lv_obj_get_display(grid_page[p]);
+	bool was = lv_display_is_invalidation_enabled(d);
+	lv_display_enable_invalidation(d, false);
 	for (int i = 0; i < gw_n; i++)
 		if (gv[i].page == p && !gv[i].card) gw_build(i);
+	lv_display_enable_invalidation(d, was);
+	if (!lv_obj_is_hidden(grid_page[p])) lv_obj_invalidate(grid_page[p]);
 }
 static void grid_show_page(int p)
 {
@@ -2171,6 +2180,7 @@ static void grid_picker(const char *title, int n, const char *const *words, void
 		 * objects, so there each scrolled frame of its list drew the whole page under the panel first, cards, icons
 		 * and all, then the scrim over it (as the Settings once: settings_build). Here the panel is that cover */
 		gp_scrim = box(grid_root);
+		lv_obj_set_gesture_bubble(gp_scrim, false); /* (a flick across the picker is not the grid's page turn under it) */
 		place(gp_scrim, 0, 0, G.W, G.H);
 		fill(gp_scrim, 0xB0000000);
 		tappable(gp_scrim, gp_close, 0, 0);
