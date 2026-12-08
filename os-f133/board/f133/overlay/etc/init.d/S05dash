@@ -67,11 +67,17 @@ start)
 	done
 	;;
 stop)
-	# the supervisor first (else it starts the dash again), then the dash; back only once it is gone (<= 5 s)
+	# the supervisor first (else it starts the dash again), then the dash; back only once it is gone: one still there
+	# 8 s on (its Bluetooth thread in a long D-Bus call, joined after its settings are on the card) killed, or a start
+	# right after this one ran a second dash beside it (the G2D's unit still held: the CPU's rotation)
 	touch /tmp/dash.stop
 	s=$(cat $S 2>/dev/null); [ -n "$s" ] && kill "$s" 2>/dev/null
 	killall dash 2>/dev/null
-	i=0; while pidof dash >/dev/null && [ $i -lt 25 ]; do usleep 200000; i=$((i + 1)); done
+	i=0; while pidof dash >/dev/null && [ $i -lt 40 ]; do usleep 200000; i=$((i + 1)); done
+	if pidof dash >/dev/null; then
+		killall -9 dash 2>/dev/null
+		i=0; while pidof dash >/dev/null && [ $i -lt 10 ]; do usleep 200000; i=$((i + 1)); done
+	fi
 	rm -f $S
 	;;
 esac

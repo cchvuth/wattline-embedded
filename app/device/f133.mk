@@ -17,11 +17,13 @@ BLE_DL := 1
 # the receiver's build has it); each frame from the panel's vertical blank, rotated into the framebuffer by the G2D's
 # rotation unit (the OS's g2drot module), else by the CPU in tiles (DASH_FB_ROT: port/linux/fb_rot.c; LVGL's own rotate
 # took ~70 ms a scrolled frame on the C906); draw buffers of 120 panel rows (DASH_FB_ROWS: 2 x 338 KiB of the module's
-# CMA with the unit, else LVGL's one); a restart is the power MCU's power cycle (S03mcu: a warm reboot loses the Wi-Fi
-# chip).
+# CMA with the unit, else LVGL's one); the Restart button starts the software alone again (os-f133's dash-restart: the
+# dash, a projection session, the Wi-Fi join), the power MCU's power cycle (S03mcu: a warm reboot loses the Wi-Fi chip)
+# is the Full restart's and an update's.
 DEVICE_DEFS := -DDASH_PHONE_LAYOUT=1 -DPJ_PANEL_H=720 -DPJ_RGN_X=0 -DPJ_RGN_Y=180 -DPJ_RGN_W=960 -DPJ_RGN_H=540 \
   -DDASH_VSYNC=1 -DDASH_FB_ROT=1 -DDASH_FB_ROWS=120 \
-  -DDASH_REBOOT='"/etc/init.d/S03mcu"' -DDASH_REBOOT_ARG='"power-cycle"' \
-  -DDASH_RESTART_NOTE='"The screen goes dark for about a minute (its power cut and restored), then starts again; settings and pairings stay"'
+  -DDASH_REBOOT='"/etc/init.d/S03mcu"' -DDASH_REBOOT_ARG='"power-cycle"' -DDASH_RESTART_QUICK='"/usr/sbin/dash-restart"' \
+  -DDASH_REBOOT_WAIT='"The power goes off in about 40 s and comes back a few seconds later"' \
+  -DDASH_RESTART_NOTE='"Its software starts again, back in about 10 s (longer with Android Auto on); settings and pairings stay"'
 UI_GEN := ui/gen/f133
 BUILD := build/f133

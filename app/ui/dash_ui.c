@@ -237,13 +237,57 @@ static lv_obj_t *icon(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t c)
 	lv_obj_set_style_image_opa(i, opa(c), 0);
 	return i;
 }
+/* An A8 icon at a scale, in a box px square: worked out once by LVGL's own transform, for the whole icon (the pixels it
+ * gives each part redrawn: a source pixel depends on its destination pixel alone), kept, and shown as it is where LVGL
+ * would put the scaled one. Scaled at every draw, each strip redrawn sampled it again, four taps a pixel and a buffer
+ * (a scrolled list of the car's buttons: every icon, every frame; a grid page: each of its buttons). The asset stays
+ * the image's user data (the screenshots' look-ups). False (not A8, the table or the memory full): scaled as before. */
+static bool icon_scaled(lv_obj_t *img, const lv_image_dsc_t *src, uint32_t scale, int32_t box)
+{
+	static struct { const lv_image_dsc_t *src; uint32_t scale; lv_image_dsc_t dsc; lv_area_t a; } tab[768];
+	static int n;
+	int32_t w = src->header.w, h = src->header.h;
+	int k = 0;
+	if (src->header.cf != LV_COLOR_FORMAT_A8 || scale == LV_SCALE_NONE) return false;
+	while (k < n && (tab[k].src != src || tab[k].scale != scale)) k++;
+	if (k == n) {
+		lv_image_decoder_dsc_t dec;
+		if (n == (int)(sizeof tab / sizeof *tab) || lv_image_decoder_open(&dec, src, NULL) != LV_RESULT_OK) return false;
+		lv_draw_image_dsc_t d; /* as lv_image draws it: scaled about its middle, anti-aliased */
+		lv_draw_image_dsc_init(&d);
+		d.src = src, d.scale_x = d.scale_y = (int32_t)scale, d.pivot = (lv_point_t){w / 2, h / 2}, d.antialias = 1;
+		lv_area_t a;
+		lv_image_buf_get_transformed_area(&a, w, h, 0, (int32_t)scale, (int32_t)scale, &d.pivot);
+		int32_t bw = lv_area_get_width(&a), bh = lv_area_get_height(&a);
+		uint8_t *px = dec.decoded->header.cf == LV_COLOR_FORMAT_A8 ? lv_malloc((size_t)bw * bh) : NULL;
+		if (px) {
+			lv_draw_sw_transform(&a, dec.decoded->data, w, h, (int32_t)dec.decoded->header.stride, &d, NULL, LV_COLOR_FORMAT_A8, px);
+			tab[n].src = src, tab[n].scale = scale, tab[n].a = a;
+			tab[n++].dsc = (lv_image_dsc_t){.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = bw, .h = bh,
+								   .stride = bw}, .data_size = (uint32_t)(bw * bh), .data = px};
+		}
+		lv_image_decoder_close(&dec);
+		if (!px) return false;
+	}
+	lv_area_t at = {0, 0, w - 1, h - 1}, bx = {0, 0, box - 1, box - 1}, *a = &tab[k].a;
+	lv_area_align(&bx, &at, LV_ALIGN_CENTER, 0, 0); /* where lv_image puts the unscaled icon in its box */
+	lv_image_set_src(img, &tab[k].dsc);
+	lv_obj_set_user_data(img, (void *)src);
+	lv_image_set_inner_align(img, LV_IMAGE_ALIGN_TOP_LEFT);
+	lv_image_set_offset_x(img, at.x1 + a->x1), lv_image_set_offset_y(img, at.y1 + a->y1);
+	/* what of it reaches past its box is drawn as before (a scaled image has that reach of its own, this one none) */
+	int32_t e = LV_MAX(LV_MAX(-(at.x1 + a->x1), -(at.y1 + a->y1)), LV_MAX(at.x1 + a->x2, at.y1 + a->y2) - (box - 1));
+	if (e > 0) lv_obj_set_style_transform_width(img, e, 0), lv_obj_set_style_transform_height(img, e, 0);
+	return true;
+}
 /* an icon drawn d px square, scaled from its asset, and laid out at that size (in a flex row or aligned by a corner) */
 static lv_obj_t *icon_px(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t c, float d)
 {
 	lv_obj_t *i = icon(parent, src, c);
-	lv_image_set_scale(i, (uint32_t)(256 * d / src->header.h + 0.5f));
+	uint32_t scale = (uint32_t)(256 * d / src->header.h + 0.5f);
 	lv_obj_set_size(i, ri(d), ri(d));
 	lv_image_set_inner_align(i, LV_IMAGE_ALIGN_CENTER);
+	if (!icon_scaled(i, src, scale, ri(d))) lv_image_set_scale(i, scale);
 	return i;
 }
 static void icon_color(lv_obj_t *i, uint32_t c)
@@ -969,7 +1013,9 @@ static void gball_draw(lv_event_t *e)
 			float hw = l * sqrtf(1 - dy * dy / (ry * ry));
 			/* the row's ends shaded by coverage, so the edge is smooth */
 			int x0 = (int)ceilf(cx - hw), x1 = (int)floorf(cx + hw) - 1;
-			if (x1 >= x0) {
+			/* (each only where the part being redrawn reaches it across too: the dot's trail redraws one side of the
+			 * ball, and every fill is a task of its own: over a hundred a frame on the move) */
+			if (x1 >= x0 && x0 <= clip->x2 && x1 >= clip->x1) {
 				fd.opa = 102;
 				lv_area_t row = {x0, y, x1, y};
 				lv_draw_fill(layer, &fd, &row);
@@ -977,10 +1023,8 @@ static void gball_draw(lv_event_t *e)
 			float cov = x0 - (cx - hw);
 			fd.opa = (lv_opa_t)(102 * cov);
 			lv_area_t e1 = {x0 - 1, y, x0 - 1, y}, e2 = {x1 + 1, y, x1 + 1, y};
-			if (fd.opa) {
-				lv_draw_fill(layer, &fd, &e1);
-				lv_draw_fill(layer, &fd, &e2);
-			}
+			if (fd.opa && e1.x1 >= clip->x1 && e1.x1 <= clip->x2) lv_draw_fill(layer, &fd, &e1);
+			if (fd.opa && e2.x1 >= clip->x1 && e2.x1 <= clip->x2) lv_draw_fill(layer, &fd, &e2);
 		}
 	}
 	float gk = fmaxf(1, r / px(35)); /* the dot grows with the meter, never under the 72 dp one's */
@@ -3156,6 +3200,8 @@ static void run_car_act(lv_obj_t *anchor, int k)
  * LD_HEAD is a group's heading over the rows after it (no press). */
 #define LD_HEAD "\001"
 static lv_obj_t *ld_scrim, *ld_box, *ld_title, *ld_list;
+static bool grid_shown; /* (grid.c) */
+static lv_obj_t *grid_root;
 static void (*ld_cb)(int);
 static void ld_pick(lv_event_t *e)
 {
@@ -3215,12 +3261,19 @@ static void list_dialog(const char *title, int n, const char *const *words, void
 	lv_obj_center(ld_box);
 	off_picture(ld_box);
 	lv_obj_scroll_to_y(ld_list, 0, LV_ANIM_OFF);
+	/* over the car's panel (the one list long enough to scroll): on the screen, in front, where its box is the cover of
+	 * what it redraws (on the top layer each scrolled frame drew the panel under it first: settings_build); over the
+	 * grid: the top layer, above the edit mode's toolbar there */
+	lv_obj_t *on = grid_shown ? lv_layer_top() : lv_screen_active();
+	if (lv_obj_get_parent(ld_scrim) != on) lv_obj_set_parent(ld_scrim, on);
+	lv_obj_move_foreground(ld_scrim);
 	show(ld_scrim, true);
 }
 static lv_obj_t *gp_scrim; /* the grid's catalogue picker (grid.c) */
+static void gp_hide(void);
 static void overlays_close(void)
 {
-	if (gp_scrim) show(gp_scrim, false);
+	gp_hide();
 	if (mm_scrim) show(mm_scrim, false);
 	if (cf_scrim) show(cf_scrim, false);
 	if (ld_scrim) show(ld_scrim, false);
@@ -3773,7 +3826,8 @@ typedef struct {
 	const char *again, *done; /* the second tap's asking and its answer (NULL: forgetting's) */
 } forget_t;
 static forget_t fg_cmdr = {NULL, "Forget Commander", 0, NULL, NULL}, fg_aa = {NULL, "Forget phones", 0, NULL, NULL},
-		fg_restart = {NULL, "Restart", 0, "Tap again to restart", "Restarting"};
+		fg_restart = {NULL, "Restart", 0, "Tap again to restart", "Restarting"},
+		fg_cycle = {NULL, "Full restart", 0, "Tap again to restart", "Restarting"}; /* (the F133's alone: no button elsewhere) */
 static void forget_label(forget_t *f, const char *t, uint32_t c)
 {
 	lv_obj_t *l = lv_obj_get_child(f->btn, -1);
@@ -3806,11 +3860,69 @@ static void forget_tap(lv_event_t *e)
 #ifndef DASH_RESTART_NOTE
 #define DASH_RESTART_NOTE "It starts again in under a minute; settings and pairings stay"
 #endif
+#ifndef DASH_REBOOT_WAIT
+#define DASH_REBOOT_WAIT NULL /* the device's reboot: the word alone */
+#endif
+#ifdef DASH_RESTART_QUICK
+#define RESTART_WAIT NULL /* back in seconds */
+#else
+#define RESTART_WAIT DASH_REBOOT_WAIT
+#endif
+/* "Restarting...": the whole screen dark with the word at once, until this program ends (a restart's seconds, the F133's
+ * power cycle's ~40 s, looked as if nothing had happened). On the system layer, over everything (the snackbar, a
+ * dialog), every touch taken there and dropped; the UI held from here (dash_ui_set): no view comes up over it (the
+ * split, whose picture the decoder draws straight to the panel). The ask goes out 100 ms on, the word on the panel
+ * first: the quick restart stops this dash, and the panel keeps its last picture until the next one's first frame.
+ * A minute on, the power cycle's line says it is late (S03mcu reboots at 120 s); three minutes on, no restart having
+ * come, the UI is back. */
+static lv_obj_t *rs_box, *rs_note;
+static int rs_ticks;
+static void restarting_tick(lv_timer_t *t)
+{
+	if (++rs_ticks == 1 && rs_note) set_text(rs_note, "%s", "Taking longer than it should: it restarts by itself within a minute or two");
+	if (rs_ticks < 3) return;
+	lv_timer_delete(t);
+	lv_obj_delete(rs_box), rs_box = rs_note = NULL, rs_ticks = 0;
+	forget_reset(&fg_restart, true), forget_reset(&fg_cycle, true);
+	first = true; /* (the dash set whole again) */
+}
+static void restarting_go(lv_timer_t *t)
+{
+	int what = (int)(intptr_t)lv_timer_get_user_data(t);
+	lv_timer_delete(t);
+	save(what);
+	lv_timer_create(restarting_tick, 60000, NULL);
+}
+static void restarting(int what, const char *note)
+{
+	if (rs_box) return;
+	rs_box = box(lv_layer_sys());
+	place(rs_box, 0, 0, G.W, G.H);
+	fill(rs_box, 0xFF000000u);
+	lv_obj_set_clickable(rs_box, true);
+	lv_obj_t *l = label(rs_box, FS(REGULAR, 24, UI_S_PANEL), W70);
+	set_text(l, "%s", "Restarting...");
+	align(l, LV_ALIGN_CENTER, 0, note ? -ri(PB(16)) : 0);
+	if (note) {
+		rs_note = label(rs_box, FS(REGULAR, 14, UI_S_PANEL), W54);
+		set_text(rs_note, "%s", note);
+		align(rs_note, LV_ALIGN_CENTER, 0, ri(PB(20)));
+	}
+	unlink(PJ_VISIBLE); /* (the phone's picture: its decoder draws nothing over this) */
+	lv_timer_create(restarting_go, 100, (void *)(intptr_t)what);
+}
 static void restart_tap(lv_event_t *e)
 {
 	(void)e;
-	if (forget_second(&fg_restart)) save(DASH_RESTART);
+	if (forget_second(&fg_restart)) restarting(DASH_RESTART, RESTART_WAIT);
 }
+#ifdef DASH_RESTART_QUICK
+static void cycle_tap(lv_event_t *e)
+{
+	(void)e;
+	if (forget_second(&fg_cycle)) restarting(DASH_POWER_CYCLE, DASH_REBOOT_WAIT);
+}
+#endif
 /* The time zones a tap steps through (POSIX TZ: no tzdata on the card); another, from dash.conf, shows as it is. */
 static const char *const tz_name[] = {"UTC", "UK / Ireland", "Central Europe", "Eastern Europe", "US Eastern", "US Central",
 				      "US Mountain", "US Pacific", "Australia East", "Japan", "China", "India"};
@@ -4028,8 +4140,9 @@ static uint32_t ota_tapped; /* when the button was tapped (and hidden): back aft
 static void ota_tap(lv_event_t *e)
 {
 	(void)e;
+	if (ota_next == DASH_OTA_RESTART) { restarting(DASH_OTA_RESTART, DASH_REBOOT_WAIT); return; } /* the word, as Restart's */
 	save(ota_next);
-	set_text(set_ota_l, "%s", ota_next == DASH_OTA_RESTART ? "Restarting..." : ota_next == DASH_OTA_INSTALL ? "Installing..." : "Checking...");
+	set_text(set_ota_l, "%s", ota_next == DASH_OTA_INSTALL ? "Installing..." : "Checking...");
 	show_in_page(set_ota_btn, false); /* back when dash-update reports */
 	ota_tapped = lv_tick_get();
 }
@@ -4584,6 +4697,11 @@ static void settings_build(void)
 	ota_refresh(true);
 	lv_obj_t *rw = text_block(c, "Restart the screen", DASH_RESTART_NOTE);
 	fg_restart.btn = button_row(c, rw, "Restart", restart_tap, cw);
+#ifdef DASH_RESTART_QUICK /* the restart above is the software alone: the power cycle a button of its own */
+	fg_cycle.btn = button_row(c, text_block(c, "Power cycle", "For WiFi that stays stuck: the power goes off about 40 s after the tap "
+						   "and comes back, a minute in all (an update waiting starts with it); settings and pairings stay"),
+				  "Full restart", cycle_tap, cw);
+#endif
 	lv_obj_set_style_margin_top(group_title(c, "Developer"), ri(PB(14)), 0);
 	switch_note_row(c, "SSH", "Needs a paired key, or one on the card", 2, cw);
 	button_row(c, text_block(c, "Pair a computer", "The " UNIT " shows a page and a code: that computer adds its key, within 5 minutes"),
@@ -4965,9 +5083,9 @@ void dash_ui_show(int v)
 	/* under the split and the opaque pages the dash is hidden: else each change in the strip or the page draws the whole
 	 * dash beneath it too (the settings' barrier is see-through: drawn there) */
 	show(root, v == DASH_VIEW_DASH || v == DASH_VIEW_SETTINGS);
-	if (reveal) lv_display_enable_invalidation(lv_obj_get_display(settings), true), settings_reveal();
 	show(tip, false);
 	lv_obj_t *sp = v == DASH_VIEW_SETTINGS ? lv_layer_top() : root; /* the snackbar (a failed save) over the settings too */
+	if (sp == root && grid_shown) sp = grid_root; /* (back to the grid the settings were over: on it, as grid_parts put it) */
 	if (now_pj) sp = project; /* the split: on the dash's side, off the picture (set_snack) */
 	if (lv_obj_get_parent(snack) != sp) lv_obj_set_parent(snack, sp);
 	if (sp != root || !now_pj) lv_obj_move_foreground(snack);
@@ -4987,7 +5105,7 @@ void dash_ui_show(int v)
 		lv_obj_set_state(set_sw[15], LV_STATE_CHECKED, ST.frames60);
 		/* the units as shown now, until switched (panda.dart's toggles) */
 		units_sw(&S);
-		forget_reset(&fg_cmdr, true), forget_reset(&fg_aa, true), forget_reset(&fg_restart, true);
+		forget_reset(&fg_cmdr, true), forget_reset(&fg_aa, true), forget_reset(&fg_restart, true), forget_reset(&fg_cycle, true);
 		for (int i = 0; i < 6; i++) { /* the chosen car filled, as a selected chip */
 			fill(set_car_btn[i], i == ST.car ? 0xFF4A4458u : 0x00000000u);
 			border(set_car_btn[i], i == ST.car ? 0xFFD0BCFFu : W70, PB(1));
@@ -5004,6 +5122,10 @@ void dash_ui_show(int v)
 		grid_auto_look();
 		set_text(set_host_l, "Panda: %s:%d", ST.panda_host, ST.panda_port);
 	}
+	/* after the settings' own looks above (the slider's, the networks' rows: each invalidates its part, and joined to
+	 * the reveal's parts they reached into the dialog's round corners, where the dialog is no cover: the dash drawn
+	 * again under it there, a sixth to a quarter of the screen) */
+	if (reveal) lv_display_enable_invalidation(lv_obj_get_display(settings), true), settings_reveal();
 	if (v == DASH_VIEW_NETWORK) {
 		bool host = edit_slot == HOST_SLOT; /* one field: the Panda's address */
 		show(net_ta[1], !host);
@@ -5460,7 +5582,7 @@ static void set_touch(const dash_state_t *s)
 		set_text(set_bt_line, "%s", s->bt_line);
 		if (set_wifi_line) set_text(set_wifi_line, "%s", s->wifi_line);
 		/* a second tap's window over: the label again */
-		forget_reset(&fg_cmdr, false), forget_reset(&fg_aa, false), forget_reset(&fg_restart, false);
+		forget_reset(&fg_cmdr, false), forget_reset(&fg_aa, false), forget_reset(&fg_restart, false), forget_reset(&fg_cycle, false);
 		if (set_guard && lv_obj_is_clickable(set_guard) && !FRESH(set_back_at, 500)) lv_obj_set_clickable(set_guard, false);
 		net_delete_reset(false);
 		bool join_over = joining[0] && lv_tick_elaps(joining_at) >= 20000; /* a join that did not take: Connect again */
@@ -5787,6 +5909,7 @@ static void phone_layout(const dash_state_t *s)
 
 void dash_ui_set(const dash_state_t *s)
 {
+	if (rs_box) return; /* restarting: the UI held under its word */
 	S = *s;
 	press_hook();
 	/* The AA/projection layer raises /run/dash-project when a phone's video is ready and drops it to leave. Toggle
@@ -5825,6 +5948,18 @@ void dash_ui_set(const dash_state_t *s)
 		approval_track(s->bt);
 		P = *s;
 		first = false;
+		return;
+	}
+	/* The settings over the grid: the grid stays behind the dialog, its widgets as they were (held, as the dash is
+	 * below). Hidden for it, the whole dash was set and drawn in its place for a frame (never kept up under the grid:
+	 * the heaviest frame there is) and showed dimmed round the dialog, not the grid the driver came from. Not with
+	 * the phone's picture in a widget: its hide below takes the picture's touches back. */
+	if (view == DASH_VIEW_SETTINGS && grid_shown && !gpj) {
+		if (grid_edit) grid_edit = false, grid_toolbar(false); /* (its toolbar is on the top layer: over the dialog) */
+		show(glow_b, s->live && s->braking);
+		gpic_auto = -1, grid_region(), edit_resume_tick(), grid_pj_visible(); /* as the grid's hide: no picture offered meanwhile */
+		set_touch(s);
+		P = *s;
 		return;
 	}
 	grid_hide();

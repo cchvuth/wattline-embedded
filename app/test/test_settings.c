@@ -43,9 +43,9 @@ static int mode_of(const char *name) {
   snprintf(p, sizeof p, "%s/%s", root, name);
   return stat(p, &st) ? -1 : (int)(st.st_mode & 0777);
 }
-static int runs(int want) {   // lines the fake commands appended (they run detached: wait up to 1 s for [want])
-  int n = 0;
-  for (int i = 0; i < 100; i++) {
+static int runs(int want) {   // lines the fake commands appended (they run detached: wait up to 3 s for [want]; a
+  int n = 0;                    // loaded host took over 1 s to start one)
+  for (int i = 0; i < 300; i++) {
     FILE *f = fopen(ran, "r");
     int c;
     n = 0;

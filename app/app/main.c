@@ -33,6 +33,14 @@ static uint32_t frame(void *ctx) {
   if (wd >= 0) ioctl(wd, WDIOC_KEEPALIVE, 0);
   // a dark screen (the car away, the backlight off): the touch that wakes it presses nothing, whatever lies under the finger
   if (dash_bl_dark) for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) lv_indev_wait_release(i);
+  // LVGL's own timers for a frame (the redraw, the touch's read, the animations) all run in this one: left to their
+  // period (half a frame: frame_ms below), a frame that came sooner than that after the last (the one after a long
+  // frame) ran none of them: a touch sample and a step of the scroll lost, right after the slow frame
+  lv_timer_t *t = lv_display_get_refr_timer(lv_display_get_default());
+  if (t) lv_timer_ready(t);
+  for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
+    if (lv_indev_get_read_timer(i)) lv_timer_ready(lv_indev_get_read_timer(i));
+  if (lv_anim_get_timer()) lv_timer_ready(lv_anim_get_timer());
   uint32_t r = lv_timer_handler();
   if (!shown) {
     shown = true;
@@ -102,7 +110,7 @@ int main(int argc, char **argv) {
   bool vs = false;
 #endif
   if (fb_ok && fb_rot_install(disp, cf.fb, r, vs)) {
-    log_msg("display: %s rotation into the framebuffer", fb_rot_g2d() ? "the G2D's" : "tiled");
+    log_msg("display: %s rotation into the framebuffer", fb_rot_g2d() ? "the G2D's" : fb_rot_cpu2() ? "tiled, on the second core," : "tiled");
     if (fb_rot_g2d()) whole_disp = disp, dash_ui_whole_frame = whole_frame;   // a change of view shown at once
   }
 #endif

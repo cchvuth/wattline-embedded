@@ -7,13 +7,22 @@
 // ~6 ns a pixel from draw buffers the module gives (contiguous, cached), while LVGL draws the next area into the other
 // one: the flush runs beside the drawing (Settings scroll: 43 -> 0.4 ms of each frame). Without the unit (or once it
 // fails) the CPU does it: each tile read along its source rows and written as runs of the panel's rows, straight into
-// the framebuffer (26-42 ns a pixel). Installed over LVGL's driver (which still opens and maps the device) for 90 and
-// 270 degrees at 32 bits a pixel; anything else keeps LVGL's own flush. The device profile turns it on (DASH_FB_ROT).
+// the framebuffer (26-42 ns a pixel). With no unit but a second core (the T113's two A7s) the tiles run on a thread of
+// their own there, from a second draw buffer: LVGL draws the next strip while the last one turns, as with the unit (the
+// F133, one core and the unit, never starts it). Installed over LVGL's driver (which still opens and maps the device)
+// for 90 and 270 degrees at 32 bits a pixel; anything else keeps LVGL's own flush. The device profile turns it on
+// (DASH_FB_ROT).
 #include "fb_rot.h"
+#include <pthread.h>
+#include <signal.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #ifndef FB_ROT_AREA_ONLY
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -41,6 +50,7 @@ static struct g2drot_fb g2d_fb;  // the framebuffer, as the unit is told it
 static bool whole;           // the first frame, drawn in one buffer of the whole canvas and shown at once (strips() after)
 static uint8_t *own;         // LVGL's own draw buffer (unused while the unit's are in): the CPU's, should the unit's go
 static uint32_t own_bs;
+static bool cpu2;            // no unit, a second core: the tiles on its thread (flush_cpu2)
 static void strips(void *disp);
 #endif
 
@@ -67,6 +77,65 @@ void fb_rot_area(uint8_t *dst, long dst_line, int panel_w, int panel_h, int rota
 			}
 		}
 	}
+}
+
+// The second core's slot: one strip at a time (LVGL's wait empties it before its buffer is drawn in again). The thread
+// touches only the job's framebuffer and buffer; LVGL (no OS, not thread-safe) is left to the UI thread. One condition
+// for both sides: only one of them can be waiting (the worker while the slot is empty, the UI thread while it is full).
+struct rot_job { uint8_t *dst; long dst_line; int pw, ph, rot, x1, y1, w, h; const uint8_t *src; long stride; };
+static pthread_mutex_t rot_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t rot_cv = PTHREAD_COND_INITIALIZER;
+static struct rot_job rot_slot;
+static bool rot_full;
+
+static void *rot_worker(void *unused)
+{
+	(void)unused;
+#ifdef __linux__
+	prctl(PR_SET_NAME, "fb-rot");
+#endif
+	pthread_mutex_lock(&rot_mu);
+	for (;;) {
+		while (!rot_full) pthread_cond_wait(&rot_cv, &rot_mu);
+		struct rot_job j = rot_slot;
+		pthread_mutex_unlock(&rot_mu);
+		fb_rot_area(j.dst, j.dst_line, j.pw, j.ph, j.rot, j.x1, j.y1, j.w, j.h, j.src, j.stride);
+		pthread_mutex_lock(&rot_mu);
+		rot_full = false;
+		pthread_cond_signal(&rot_cv);
+	}
+	return NULL;
+}
+
+static bool rot_start(void)   // the thread, detached and deaf to signals (they stay the UI thread's: dash.c's SIGTERM)
+{
+	sigset_t all, old;
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	pthread_t th;
+	pthread_attr_t a;
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	bool ok = pthread_create(&th, &a, rot_worker, NULL) == 0;
+	pthread_attr_destroy(&a);
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+	return ok;
+}
+
+static void rot_wait(void)   // until the slot's strip is in the framebuffer (a lock and an unlock if it is already)
+{
+	pthread_mutex_lock(&rot_mu);
+	while (rot_full) pthread_cond_wait(&rot_cv, &rot_mu);
+	pthread_mutex_unlock(&rot_mu);
+}
+
+static void rot_post(const struct rot_job *j)   // to the thread; returns at once (waits first should the slot be full)
+{
+	pthread_mutex_lock(&rot_mu);
+	while (rot_full) pthread_cond_wait(&rot_cv, &rot_mu);
+	rot_slot = *j, rot_full = true;
+	pthread_cond_signal(&rot_cv);
+	pthread_mutex_unlock(&rot_mu);
 }
 
 #ifndef FB_ROT_AREA_ONLY
@@ -97,6 +166,21 @@ static void flush(lv_display_t *disp, const lv_area_t *a, uint8_t *px)
 	frame_end(disp);
 	lv_display_flush_ready(disp);
 }
+
+// The second core's flush: the strip handed to the thread, LVGL drawing the next one into its other buffer meanwhile.
+// frame_begin/frame_end stay here (lv_tick, statics; flush_is_last holds only until LVGL's wait); the frame's span is
+// then the handing out, which only steers the blank's wait (no DASH_VSYNC on the T113: with it, every frame would
+// wait its blank out here, a scroll's too).
+static void flush_cpu2(lv_display_t *disp, const lv_area_t *a, uint8_t *px)
+{
+	frame_begin();
+	int w = lv_area_get_width(a), h = lv_area_get_height(a);
+	rot_post(&(struct rot_job){fb, fb_line, pw, ph, rot, a->x1, a->y1, w, h, px,
+	                           (long)lv_draw_buf_width_to_stride(w, lv_display_get_color_format(disp))});
+	frame_end(disp);
+}   // no flush_ready: LVGL's wait (flush_wait_cpu2) ends it
+
+static void flush_wait_cpu2(lv_display_t *disp) { (void)disp; rot_wait(); }   // before LVGL reuses the thread's buffer
 
 static void redraw_all(void *unused) { (void)unused; lv_obj_invalidate(lv_screen_active()); }
 
@@ -189,6 +273,14 @@ bool fb_rot_install(lv_display_t *disp, const char *path, int rotation, bool vsy
 	if (g2d >= 0) {
 		lv_display_set_flush_wait_cb(disp, flush_wait_g2d);
 		lv_display_set_flush_cb(disp, flush_g2d);
+	} else if (sysconf(_SC_NPROCESSORS_ONLN) > 1) {   // no unit, a second core: the tiles there, from a second buffer
+		void *own2;   // (strips() and g2d_failed() come only with the unit: the thread never meets their (own, NULL))
+		if (posix_memalign(&own2, 64, own_bs)) return true;   // not to be had: the tiles here, as before
+		if (!rot_start()) { free(own2); return true; }
+		lv_display_set_buffers(disp, own, own2, own_bs, LV_DISPLAY_RENDER_MODE_PARTIAL);
+		lv_display_set_flush_wait_cb(disp, flush_wait_cpu2);
+		lv_display_set_flush_cb(disp, flush_cpu2);
+		cpu2 = true;
 	}
 	return true;
 }
@@ -213,6 +305,7 @@ static void strips(void *d)   // after the first frame: the two strip buffers ag
 }
 
 bool fb_rot_g2d(void) { return g2d >= 0; }
+bool fb_rot_cpu2(void) { return cpu2; }
 
 // The next frame drawn whole, in one buffer of the whole canvas, and turned into the framebuffer at once, as the first
 // was: a change of the whole view crawled down the screen in strips. Between frames only. If the unit's memory does not

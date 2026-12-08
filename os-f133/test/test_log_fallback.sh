@@ -1,16 +1,16 @@
 #!/bin/sh
-# The scripts that must go on without their log (the F133's S05dash, S05wifi, S03mcu, S45wifi-auto and dash-aa; the
-# T113's dash-supervise and dash-aa): each fallback line of theirs, tried here in busybox ash, the screens' shell, with
-# a log that cannot be opened. ash ends on a ":" whose redirection fails, in braces too, and does not run a command
-# whose redirection fails; the tests' own shell (dash) differs: only a subshell takes it. From the root, with busybox
-# installed:
+# The scripts that must go on without their log (the F133's S05dash, S05wifi, S03mcu, S45wifi-auto, dash-aa and
+# dash-restart; the T113's dash-supervise and dash-aa): each fallback line of theirs, tried here in busybox ash, the
+# screens' shell, with a log that cannot be opened. ash ends on a ":" whose redirection fails, in braces too, and does
+# not run a command whose redirection fails; the tests' own shell (dash) differs: only a subshell takes it. From the
+# root, with busybox installed:
 #   sh os-f133/test/test_log_fallback.sh
 R=$(cd "$(dirname "$0")/../.." && pwd)
 F=os-f133/board/f133/overlay
 bad=0
 for f in $F/etc/init.d/S05dash $F/etc/init.d/S05wifi $F/etc/init.d/S03mcu $F/etc/init.d/S45wifi-auto $F/usr/sbin/dash-aa \
 	os-t113/board/dash/rootfs_overlay_r3/usr/sbin/dash-supervise os-t113/board/dash/rootfs_overlay_r3/etc/init.d/S45wifi-auto \
-	os-t113/board/dash/rootfs_overlay_r4/usr/sbin/dash-aa; do
+	os-t113/board/dash/rootfs_overlay_r4/usr/sbin/dash-aa $F/usr/sbin/dash-restart; do
 	grep -o '( : >> [^)]* ) 2>/dev/null || [A-Z]*=[a-z/.]*' $R/$f > /tmp/fallbacks
 	[ -s /tmp/fallbacks ] || { echo "FAIL  $f: no fallback line"; bad=$((bad + 1)); continue; }
 	while read -r l; do

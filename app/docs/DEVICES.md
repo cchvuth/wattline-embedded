@@ -20,8 +20,9 @@ A difference neither can express becomes a profile define or a dash.conf key, ne
 | Android Auto picture (`PJ_RGN_X/Y/W/H`, `ui/project_region.h`) | x 120, y 0, 1160x480 | x 0, y 180, 960x540 |
 | Icon set (`UI_GEN`) | `ui/gen`, from `ui/assets/sizes.json` at 1.25 px/dp | `ui/gen/f133`, from `ui/assets/sizes-f133.json` at 1.875 px/dp |
 | Vertical blank wait (`DASH_VSYNC`) | off | on (not after a frame whose flushes ran past half a scan) |
-| Flush (`DASH_FB_ROT`, `DASH_FB_ROWS`) | LVGL's fbdev driver (its rotation), 240-row buffer | `port/linux/fb_rot.c`: the G2D's rotation unit when the OS has `/dev/g2drot`, else the CPU in tiles; 120-row buffers (two from the module's CMA with the unit) |
-| Restart (`DASH_REBOOT`, `DASH_REBOOT_ARG`) | `/sbin/reboot` | `/etc/init.d/S03mcu power-cycle` (a warm reboot loses its Wi-Fi chip) |
+| Flush (`DASH_FB_ROT`, `DASH_FB_ROWS`) | `port/linux/fb_rot.c`: the CPU in tiles, on a thread on its second core while the next strip is drawn; two 240-row buffers | `port/linux/fb_rot.c`: the G2D's rotation unit when the OS has `/dev/g2drot`, else the CPU in tiles; 120-row buffers (two from the module's CMA with the unit) |
+| Restart (`DASH_RESTART_QUICK`; else `DASH_REBOOT`, `DASH_REBOOT_ARG`) | `/sbin/reboot` | `/usr/sbin/dash-restart` (the software alone, the power left on); its Full restart and an update: `/etc/init.d/S03mcu power-cycle` (a warm reboot loses its Wi-Fi chip) |
+| The power cycle's line under "Restarting..." (`DASH_REBOOT_WAIT`) | none | the power off in about 40 s, back a few seconds later |
 | Commander session (`CMDR`, `BLE_DL`) | with `CMDR=1`, linked into the dash | on; `libdashble.so` beside the dash (GLib in it alone), loaded on a thread once the system bus is there (`port/linux/ble_dl.c`): the dash starts without reading GLib |
 | Build outputs (`BUILD`) | `build/` | `build/f133/` |
 

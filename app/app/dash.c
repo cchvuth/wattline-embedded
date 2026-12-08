@@ -319,7 +319,9 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
   link_connect(&d->link, now);
   started = true;
 
-  int64_t next_frame = now, next_stat = now + 10000;
+  // the next frame's time, in µs: frames of 33 ms come 30 a second (33,333 µs) and of 16 ms 60 (16,667), as the panel
+  // scans: at whole ms, 62.5 frames a second against its 60 dropped one in 25
+  int64_t next_frame = now * 1000, next_stat = now + 10000;
   int frames = 0;   // drawn since the last heartbeat
   link_state_t was = (link_state_t)-1;
   const char *why = NULL;
@@ -328,19 +330,21 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
 #endif
   dash_state_t s;
   while (!stop && (!run_ms || now - start < run_ms)) {
-    int64_t wait = next_frame - now;
+    now = mono_ms();   // (not the time from before the last frame: each wait was its drawing too long, and the frame
+                       // after a long one came early, before LVGL's timers were due: nothing read or drawn in it)
+    int64_t wait = (next_frame + 999) / 1000 - now;
     struct pollfd p[3] = {{.fd = d->fd, .events = POLLIN}, {.fd = -1, .events = POLLIN}, {.fd = pair_fd(), .events = POLLIN}};
 #ifdef DASH_CMDR
     p[1].fd = cmdr_hook_fd();   // the session's replies: pushes, press results
 #endif
-    poll(p, 3, (int)(wait < 0 ? 0 : wait > d->frame_ms ? d->frame_ms : wait));   // fd -1 entries are skipped
+    poll(p, 3, (int)(wait < 0 ? 0 : wait > d->frame_ms + 1 ? d->frame_ms + 1 : wait));   // fd -1 entries are skipped
     now = mono_ms();
     if (d->fd >= 0) drain(d, now);
     if (now > d->last) d->last = now;
     // Android Auto holds the radio (dash-aa: /run/dash-aa-radio): no WiFi link attempts, so no RETRY on the dash. A link
     // that is up rides on (the AP beside the car's WiFi; a quiet one subscribes again); one that is down waits for AA to
     // let go, then tries at once. Parked, the link is not "trying": the Commander's Bluetooth goes ahead meanwhile.
-    if (now >= next_frame) {
+    if (now * 1000 >= next_frame) {
       static bool aa_parked;
       bool aa = access(PJ_AA_RADIO, F_OK) == 0;
       // (parked in the middle of Bluetooth's step-aside: that ask is spent, the next attempt asks again, where an ask
@@ -378,7 +382,7 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
       }
     }
 #ifdef DASH_CMDR
-    if (now >= next_frame) cmdr_hook_wifi_first(wifi_first_now());   // a frame's look at the AA radio (sent on change)
+    if (now * 1000 >= next_frame) cmdr_hook_wifi_first(wifi_first_now());   // a frame's look at the AA radio (sent on change)
     {   // the Bluetooth grid's fields: on Bluetooth alone the Commander sends only what it shows
       uint8_t gf[160];
       cmdr_hook_fields(gf, (size_t)dash_ui_bt_fields(gf, sizeof gf));
@@ -403,10 +407,11 @@ int dash_run(const conf_t *cf, const ui_hooks_t *ui, int64_t run_ms) {
       log_msg("wifi: %s", link_word(&d->link));
       was = d->link.state, why = d->link.why;
     }
-    if (now >= next_frame) {
+    if (now * 1000 >= next_frame) {
       frames++;
-      next_frame += d->frame_ms;
-      if (next_frame <= now) next_frame = now + d->frame_ms;   // a long frame: no catching up
+      int64_t per = d->frame_ms == 33 ? 33333 : d->frame_ms == 16 ? 16667 : d->frame_ms * 1000LL;
+      next_frame += per;
+      if (next_frame <= now * 1000) next_frame = now * 1000 + per;   // a long frame: no catching up
       clock_check(d, now);
       car_set_km_pick(&d->car, app_settings.unit_miles < 0 ? -1 : !app_settings.unit_miles);   // before the bridge reads it
       bridge_in_t in = {d->seen, utc_now(&d->car, now), app_settings.minor_figures, app_settings.hour12,

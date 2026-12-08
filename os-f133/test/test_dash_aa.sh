@@ -287,6 +287,14 @@ run extra && up && psk | grep -qxE '[0-9a-f]{20}' && ok "too short: a fresh one"
 run stop && down && ok "stop" || no "stop"
 nocb
 
+echo "-- down (the quick restart's): down as by stop, on again at the next start"
+fresh; run start && up || no "start before down"
+run down && ! [ -e /run/dash-aa ] && ! [ -e /run/dash-aa-radio ] && ! [ -e /run/aa-ap.pid ] && ! pidof aa spike-vdec udhcpd >/dev/null &&
+	[ "$(cat /data/aa-on)" = aa ] && kill -0 $STA && ok "down: the session down, /data/aa-on kept" || no "down"
+has 'S45wifi-auto start' && ok "down: the station joined anew" || no "down: no join"
+run stop && down && ok "stop after down: aa-on gone too" || no "stop after down"
+nocb
+
 echo "-- a stop in a start's last moments (the split's Exit): all of it down, and not on at the next start"
 # the start held in the sync right after it writes /data/aa-on; the stop's first sync made slow, so the start goes on inside it
 cat > /stub/sync <<EOT

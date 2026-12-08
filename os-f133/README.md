@@ -106,6 +106,9 @@ dash is on the screen when `S05wifi` starts), and `dmesg | grep init:` the first
 
 - **Power.** The MCU cuts the power about 30 s after power-on unless the SoC holds it: U-Boot sends the hold, then
   `mcud` repeats it every minute (`S03mcu`). Releasing the hold makes the MCU power-cycle the screen.
+- **Restart.** Settings, System, Restart runs `dash-restart`: the dash, a projection session (back on with the new
+  dash) and the Wi-Fi's join started again, the power left on, about 10 s; the power cycle if no dash shows 90 s on.
+  **Full restart**, and **Restart now** for an update, release the hold: a minute, the power cut and restored.
 - **Wi-Fi after a reset.** The Wi-Fi chip does not come back after a warm reset. A boot that finds no Wi-Fi chip has
   the MCU cycle the power, at most three times in a row.
 - **Display.** The dash draws in strips and the 2D engine's rotation unit turns them into the portrait framebuffer

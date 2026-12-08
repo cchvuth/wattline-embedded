@@ -55,3 +55,14 @@ check-app:
 	$(ARM_CC) $(ARM_CFLAGS) $(DEVICE_CPU) $(DEV_FLAGS) $(WARN) -Ibuild -fsyntax-only app/actions.c
 	$(ARM_CC) $(ARM_CFLAGS) $(DEVICE_CPU) $(DEV_FLAGS) $(WARN) -Ibuild -DDASH_CMDR=1 -DAES256=1 -fsyntax-only app/actions.c
 .PHONY: check-app
+
+# --- bench (host): the real UI frame by frame at a 16 ms tick through fixed scenarios, on the device's strip buffer:
+# area redrawn, strips, draw tasks and layers per frame (port/sim/bench.c) -> $(BUILD)/bench.json and bench.txt.
+# Build it in its own dir: make -f ui.mk bench BUILD=build/bench
+$(BUILD)/host/port/sim/bench.o: ui/dash_ui.c $(UI_DEPS) ui/dash_ui.h ui/dash_state.h ui/scenes.h core/cmdr_msg.h $(UI_GEN)/assets.h $(UI_GEN)/aa_icon.h
+$(BUILD)/host/dash-bench: $(patsubst %.c,$(BUILD)/host/%.o,port/sim/bench.c $(filter-out ui/dash_ui.c,$(UI_SRC)) $(UI_CORE) $(LVGL_SRC))
+	$(HOST_CC) -o $@ $^ -lm
+bench: $(BUILD)/host/dash-bench
+	@mkdir -p $(BUILD)
+	$(BUILD)/host/dash-bench $(BUILD)/bench.json
+.PHONY: bench

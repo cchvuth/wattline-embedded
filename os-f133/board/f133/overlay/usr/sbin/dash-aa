@@ -1,8 +1,9 @@
 #!/bin/sh
-# dash-aa start|extra|restore|stop|forget: wireless Android Auto on demand on the F133 screen (SRNUBI T313D), from the
+# dash-aa start|extra|restore|stop|down|forget: wireless Android Auto on demand on the F133 screen (SRNUBI T313D), from the
 # dash's AA button (the T113 Dash's dash-aa, for this hardware). It stays on across restarts: /data/aa-on is written once
 # it is up (its line: the mode) and removed by stop, and the dash runs `restore` at its start while the file is there: as
 # start (or extra), but without the 2-minute pairing window (nobody tapped). /run/dash-aa marks it up, for the button.
+# down: as stop, /data/aa-on kept (dash-restart, the quick restart: the new dash brings it back).
 # extra: the same AP for an addition kept outside this repository instead of Android Auto (the dash's second button,
 # shown only with /data/hooks/extra-start and its icon there): its hook, not the receiver or the Bluetooth start, on a
 # network of its own (SSID WattlineAA, the unit's kept passphrase), so a device that remembers that network never joins
@@ -283,8 +284,12 @@ stop)   # the user's stop (the button, the split's Exit): off, and off at the ne
 	rm -f /run/aa-keep
 	rm -f /data/aa-on 2>/dev/null && sync || echo "dash-aa: /data/aa-on not removed: AA comes back at the next start" >&2
 	stop ;;
+down)   # the quick restart's (dash-restart): down as by stop, but on again at the next start (/data/aa-on kept: the
+	# new dash brings it back, in its mode, as after a power cut). (stop removes aa-keep first: a start still running
+	# sees it gone and takes its marks back, aa-on too, as for a stop)
+	stop ;;
 forget)   # the T113's "forget the paired phones": here the pairings are the MCU's own, with no list it gives out
 	echo "dash-aa: forget: this screen's Bluetooth (its MCU) keeps its own pairings" >&2; exit 1 ;;
 *)
-	echo "usage: dash-aa start|extra|restore|stop|forget" >&2; exit 2 ;;
+	echo "usage: dash-aa start|extra|restore|stop|down|forget" >&2; exit 2 ;;
 esac

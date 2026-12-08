@@ -1,0 +1,45 @@
+#!/bin/sh
+# dash-restart: the quick restart (Settings, System, Restart; the dash runs it): the screen's software started again in
+# seconds, the power and the kernel left as they are. The power cycle (S03mcu power-cycle: the Full restart button, an
+# armed update) takes a minute, and a warm reboot loses the Wi-Fi chip until one.
+# Started again: the dash (its settings on the card first, its Commander session with it), a projection session
+# (Android Auto or extra's: dash-aa down, kept on for the new dash to bring back), the Wi-Fi's join (wpa_supplicant,
+# DHCP: S45wifi-auto). Left as they are: the Wi-Fi driver and chip (a reload is untried here, and a chip that does not
+# come back needs the power cut), mcud (it holds the power; the MCU's Bluetooth follows dash-aa's marks), dbus-daemon
+# and bluetoothd (the chip's Bluetooth rides the Wi-Fi's SDIO bus: a restart there is untried), SSH.
+# An update running (dash-update's lock: its download, or a check), a new version being tried (S98try's 90 s), or an
+# Android Auto start running, keeps the Wi-Fi and Android Auto as they are: the dash alone. The panel keeps the old
+# dash's last picture (its "Restarting...") until the new one's first frame; none 90 s on, where a dash should run
+# (S05dash started its supervisor): the power cycle after all.
+# No trap: a signal ignored here stays ignored in all it starts (ash cannot take it back): a supervisor ignoring TERM
+# outlived the next stop and ran a second dash, a wpa_cli loop ignoring it a second loop. Nothing signals this script
+# (its name is dash-restart: killall dash passes it by; no terminal after the boot).
+# No lock: the dash's "Restarting..." takes every touch until it is gone, and a lock left by a killed run would refuse
+# every later restart.
+# Its lines: dash.out in the boot's log folder, beside the dash's own.
+O=/var/log/sd/dash.out; ( : >> $O ) 2>/dev/null || O=/dev/null
+say() { echo "$(date) dash-restart: $1" >> $O; }
+t0=$(cut -d. -f1 /proc/uptime)
+say "asked: the software started again, the power left on"
+sync
+# the dash: its supervisor, then the dash (TERM: settings flushed, the Commander's session ended); killed if not gone
+/etc/init.d/S05dash stop
+rm -f /run/dash-shown /run/dash-ready   # the new dash's, looked for below (and by S98try): not the old one's
+hold=
+p=$(cat /run/dash-update.lock/pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && hold="an update is running"
+[ -e /run/try-judging ] && [ ! -e /run/try-judged ] && hold="a new version is being tried"
+# an Android Auto start running (its lock's pid alive): a down under it would leave its marks up with no AP; it ends
+# alone, the new dash's restore "already starting"
+p=$(cat /run/dash-aa.starting/pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && hold="Android Auto is starting"
+if [ -n "$hold" ]; then say "$hold: the Wi-Fi and Android Auto left as they are"
+elif [ -e /run/dash-aa ] || [ -e /run/dash-aa-radio ]; then
+	( : >> $O ) 2>/dev/null || O=/dev/null   # (the card gone read-only since: ash runs nothing whose redirection fails)
+	/usr/sbin/dash-aa down >> $O 2>&1   # (its stop starts the station anew)
+else /etc/init.d/S45wifi-auto start   # (in the background: the join goes on beside the dash's start, as at boot)
+fi
+/etc/init.d/S05dash start
+[ -e /run/dash-supervise.pid ] || { say "no dash to start (dash.off, or none)"; exit 0; }
+i=0; while [ ! -e /run/dash-shown ] && [ $i -lt 90 ]; do sleep 1; i=$((i + 1)); done
+[ -e /run/dash-shown ] && { say "back in $(( $(cut -d. -f1 /proc/uptime) - t0 )) s"; exit 0; }
+say "no dash on screen 90 s on: the power cycle"
+exec /etc/init.d/S03mcu power-cycle

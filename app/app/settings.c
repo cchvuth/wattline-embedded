@@ -29,14 +29,14 @@ static char pass[DASH_NETS][64];              // saved.net[i]'s passphrase
 
 static bool writable(void) { return settings_root && access(settings_root, W_OK) == 0; }
 
-static void run(const char *cmd, const char *arg, const char *arg2) {
-  if (!cmd) return;
+static int run(const char *cmd, const char *arg, const char *arg2) {   // 0: started, else posix_spawn's error
+  if (!cmd) return EINVAL;
   char *argv[] = {(char *)cmd, (char *)arg, (char *)(arg ? arg2 : NULL), NULL};
   pid_t pid;
-  int e = posix_spawn(&pid, cmd, NULL, NULL, argv, environ);   // its error comes back, not in errno
-  if (e) { log_msg("settings: %s: %s", cmd, strerror(e)); return; }
+  int e = posix_spawn(&pid, cmd, NULL, NULL, argv, environ);   // its error comes back, not in errno (exec's too: glibc)
+  if (e) { log_msg("settings: %s: %s", cmd, strerror(e)); return e; }
   log_msg("settings: ran %s%s%s%s", cmd, arg ? " " : "", arg ? arg : "", arg && arg2 ? " <network>" : "");   // no SSID in the log
-  // reaped by the loop (dash.c)
+  return 0;   // reaped by the loop (dash.c)
 }
 
 void settings_wifi_rejoin(void) { run(settings_wifi_cmd, "start", NULL); }   // the saved list, joined anew
@@ -54,6 +54,16 @@ void settings_ota(const char *what) { run("/usr/sbin/dash-update", what, NULL); 
 #define DASH_REBOOT_ARG NULL
 #endif
 void settings_reboot(void) { settings_flush(); run(DASH_REBOOT, DASH_REBOOT_ARG, NULL); }   // (the last save on the card first)
+// The Restart button: the device's quick restart where it has one (DASH_RESTART_QUICK: the F133's dash-restart, its
+// software alone, the power left on), else its reboot. One that does not start (an image from before it under a card's
+// newer dash: no such file) is the reboot all the same, not a screen left saying "Restarting...".
+void settings_restart(void) {
+#ifdef DASH_RESTART_QUICK
+  settings_flush();
+  if (!run(DASH_RESTART_QUICK, NULL, NULL)) return;
+#endif
+  settings_reboot();
+}
 
 // Whole file, atomically: <path>.tmp written and synced, renamed over, the folder synced.
 static int put_sync(const char *dir, const char *name, const char *text, mode_t mode, bool sync);

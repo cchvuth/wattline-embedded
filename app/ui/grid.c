@@ -715,8 +715,7 @@ static void gw_build(int i)
 	lv_obj_set_gesture_bubble(c, true);
 	memset(gv[i].t, 0, sizeof gv[i].t);
 	gv[i].arc = gv[i].bar = NULL;
-	gv[i].lo = INFINITY, gv[i].hi = -INFINITY;
-	gv[i].W = W, gv[i].H = H;
+	gv[i].W = W, gv[i].H = H; /* (its lowest and highest: the rebuild's to keep or forget) */
 	memset(gv[i].fit_num, 0, sizeof gv[i].fit_num), memset(gv[i].fit_big, 0, sizeof gv[i].fit_big);
 	memset(gv[i].room, 0, sizeof gv[i].room);
 	gsz_t z = {gv[i].w, gv[i].h};
@@ -1698,10 +1697,22 @@ static void gedge(int i)
 static int sit_pg; /* the page automation's page, waiting to be shown (1..8; 0 none) */
 static uint32_t sit_pg_at;
 static void gw_set(int i, const dash_state_t *s);
+/* A page's cards: built as it is first shown, or in a quiet frame after the layout's build (grid_set). All the pages at
+ * once were every widget of the layout deleted and made again in one frame (the default's ~115, twice the objects in
+ * the edit mode): a freeze at each drop, resize and menu pick there, and as the mode starts and ends. */
+static bool page_built[GRID_PAGES];
+static void grid_build_page(int p)
+{
+	if (p < 0 || p >= GRID_PAGES || !grid_page[p] || page_built[p]) return;
+	page_built[p] = true;
+	for (int i = 0; i < gw_n; i++)
+		if (gv[i].page == p && !gv[i].card) gw_build(i);
+}
 static void grid_show_page(int p)
 {
 	int was = grid_at;
 	grid_at = p < 0 ? 0 : p >= grid_pages ? grid_pages - 1 : p;
+	grid_build_page(grid_at);
 	if (grid_at != was && grid_built[0]) /* its widgets as they are now (the frames update only the page shown) */
 		for (int i = 0; i < gw_n; i++) if (gv[i].card && gv[i].page == grid_at) gw_set(i, &S);
 	/* the page dots: 8 px, the page shown a 20 px pill, 12 px apart, in the foot's margin (none while editing: the toolbar's) */
@@ -1730,8 +1741,6 @@ static void grid_rebuild(void)
 	snprintf(grid_built, sizeof grid_built, "%s", key);
 	bool same = !strcmp(grid_laid, ST.grid);
 	snprintf(grid_laid, sizeof grid_laid, "%s", ST.grid);
-	float lo[GRID_MAX], hi[GRID_MAX];
-	for (int i = 0; i < GRID_MAX; i++) lo[i] = gv[i].lo, hi[i] = gv[i].hi;
 	if (ST.grid[0]) grid_parse(ST.grid);
 	if (!ST.grid[0] || !gw_n) grid_default();
 	grid_pack();
@@ -1750,16 +1759,17 @@ static void grid_rebuild(void)
 			lv_obj_set_gesture_bubble(grid_page[k], true);
 		}
 	}
-	for (int i = 0; i < GRID_MAX; i++) /* (each slot's: one past the list, a widget added before the next build, has none) */
-		if (i < gw_n && gv[i].page >= 0) {
-			gw_build(i);
-			if (same) gv[i].lo = lo[i], gv[i].hi = hi[i];
-		} else gv[i].card = NULL;
+	for (int i = 0; i < GRID_MAX; i++) { /* no card yet: each page's are built as it shows (grid_build_page) */
+		gv[i].card = gv[i].arc = gv[i].bar = NULL, memset(gv[i].t, 0, sizeof gv[i].t);
+		if (!same || i >= gw_n) gv[i].lo = INFINITY, gv[i].hi = -INFINITY; /* (the same layout: each figure's kept) */
+	}
+	memset(page_built, 0, sizeof page_built);
 	for (int k = 0; k < GRID_PAGES; k++)
 		if (!grid_dots[k]) {
 			grid_dots[k] = box(grid_root);
 			lv_obj_set_style_radius(grid_dots[k], LV_RADIUS_CIRCLE, 0);
 		}
+	if (gp_scrim && !lv_obj_is_hidden(gp_scrim)) lv_obj_move_foreground(gp_scrim); /* (built under an open picker: the new pages under it) */
 	grid_show_page(grid_at);
 }
 /* the layout changed (edited): kept, saved, and built again at the next frame (never from inside a card's own event:
@@ -2136,21 +2146,31 @@ static void grid_full(void)
  * screens take them: each LD_HEAD word starts a group, a column of its own (a heading, the rows under it); a list with
  * no headings flows in columns. [cb] gets the word's index; a tap off the rows closes it. */
 static void (*gp_cb)(int);
+/* away, and the edit mode's toolbar back (on the top layer, it was put away while the picker showed: over it otherwise) */
+static void gp_hide(void)
+{
+	if (!gp_scrim || lv_obj_is_hidden(gp_scrim)) return;
+	show(gp_scrim, false);
+	if (grid_bar && grid_edit && grid_shown) show(grid_bar, true);
+}
 static void gp_pick(lv_event_t *e)
 {
 	if (FRESH(dash_at, 300)) return;
-	show(gp_scrim, false);
+	gp_hide();
 	edit_touch_at = lv_tick_get(); /* (a pick is the edit mode in use) */
 	if (gp_cb) gp_cb((int)(intptr_t)lv_event_get_user_data(e));
 }
-static void gp_close(lv_event_t *e) { (void)e; show(gp_scrim, false); }
+static void gp_close(lv_event_t *e) { (void)e; gp_hide(); }
 static void grid_picker(const char *title, int n, const char *const *words, void (*cb)(int))
 {
 	float m = GG.gap * 2, W = G.W - 2 * GG.x0, H = G.H - 2 * GG.y0, pad = GG.ch * 0.16f;
 	float row = fmaxf(GG.ch * 0.3f, fminf(48, GG.ch * 0.45f)); /* a finger's size: 48 px on the Dash */
 	float colw = fmaxf(GG.cw * 1.5f, px(140)), gap = GG.gap * 2;
 	if (!gp_scrim) {
-		gp_scrim = box(lv_layer_top());
+		/* on the grid, over its pages, not on the top layer: LVGL looks for an opaque cover only among the screen's own
+		 * objects, so there each scrolled frame of its list drew the whole page under the panel first, cards, icons
+		 * and all, then the scrim over it (as the Settings once: settings_build). Here the panel is that cover */
+		gp_scrim = box(grid_root);
 		place(gp_scrim, 0, 0, G.W, G.H);
 		fill(gp_scrim, 0xB0000000);
 		tappable(gp_scrim, gp_close, 0, 0);
@@ -2211,6 +2231,7 @@ static void grid_picker(const char *title, int n, const char *const *words, void
 	lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF);
 	lv_obj_move_foreground(gp_scrim);
 	show(gp_scrim, true);
+	if (grid_bar) show(grid_bar, false); /* (the toolbar, on the top layer: it would lie over the panel's foot) */
 	dash_at = lv_tick_get(); /* (the tap that opened it presses none of its rows) */
 }
 /* adding (or changing what a widget shows): the type, then for a figure or a button its group, then the one */
@@ -2370,6 +2391,7 @@ static void grid_toolbar(bool on)
 	}
 	lv_obj_move_to_index(grid_bar, 0); /* under the dialogs and menus it opens (they share the top layer) */
 	show(grid_bar, on);
+	lv_obj_invalidate(grid_root); /* (every card's edge changes: one redraw of the whole, not a strip for each card) */
 	for (int i = 0; i < gw_n; i++)
 		gedge(i);
 }
@@ -2541,17 +2563,19 @@ static void grid_set(const dash_state_t *s)
 		}
 	}
 	if (grid_undo_l) text_color(grid_undo_l, grid_can_undo ? M3_ON_SURFACE : W38);
+	/* the pages not shown yet: one built a frame, with no finger down (a page turned to before its turn is built then) */
+	for (int k = 0; k < GRID_PAGES && grid_built[0] && drag_i < 0 && resize_i < 0 && !finger_down(); k++)
+		if (grid_page[k] && !page_built[k]) { grid_build_page(k); break; }
 	for (int i = 0; i < gw_n && grid_built[0]; i++) { /* (a layout committed, not built yet: its list over the old cards) */
-		if (!gv[i].card) continue;
 		/* the page shown alone (its words, figures and arcs: the others draw nothing, and the default has four pages); a
-		 * figure's lowest and highest kept on every page; the picture widget always (its session), every card while
-		 * editing (one dragged across the pages). A page shown gets its own at once (grid_show_page) */
-		if (gv[i].page != grid_at && gw[i].type != GW_PROJ && !grid_edit) {
+		 * figure's lowest and highest kept on every page, built or not; the picture widget always (its session), and
+		 * the card being dragged (across the pages). A page shown gets its own at once (grid_show_page) */
+		if (gv[i].page != grid_at && gw[i].type != GW_PROJ && !(drag_on && i == drag_i)) {
 			float v = gw[i].type == GW_STAT ? s->gs[gw[i].arg[0]] : NAN;
 			if (!isnan(v)) gv[i].lo = fminf(gv[i].lo, v), gv[i].hi = fmaxf(gv[i].hi, v);
 			continue;
 		}
-		gw_set(i, s);
+		if (gv[i].card) gw_set(i, s);
 	}
 	grid_region();
 	edit_resume_tick(); /* (before the picture widget's own start: one start, the mode paused) */

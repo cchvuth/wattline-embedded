@@ -158,8 +158,12 @@ void app_on_settings(int what, const dash_settings_t *st, void *ctx) {
     log_msg("settings: start the extra projection");
     settings_aa_extra();
     break;
-  case DASH_RESTART:       // Advanced, the Restart button (a second tap within 3 s)
+  case DASH_RESTART:       // Advanced, the Restart button (a second tap within 3 s): the quick one where there is one
     log_msg("settings: restart");
+    settings_restart();
+    break;
+  case DASH_POWER_CYCLE:   // Advanced, the F133's Full restart (a second tap within 3 s): the power cut and restored
+    log_msg("settings: restart with the power cut");
     settings_reboot();
     break;
   case DASH_SETTINGS_OPEN:  // looked at again by the loop (settings_refresh), not from inside the UI's own call
@@ -202,6 +206,7 @@ void settings_aa_forget(void) {}
 void settings_aa_extra(void) {}
 void settings_ota(const char *what) { (void)what; }
 void settings_reboot(void) {}
+void settings_restart(void) {}
 const char *cmdr_hook_why(void) { return "no Commander advertising"; }
 int cmdr_hook_ready(void) { return ready; }
 void dash_state_blank(dash_state_t *s) { memset(s, 0, sizeof *s); }

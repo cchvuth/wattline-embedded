@@ -148,11 +148,13 @@ static int wholes; /* frames asked whole (dash_ui_whole_frame, as a port with th
 static __attribute__((unused)) void count_whole(void) { wholes++; }
 static dash_settings_t saved; /* the settings as the UI last handed them over to be saved */
 static int saves, presses, aa_starts, aa_stops;
+static int restarts;
 static void on_save(int what, const dash_settings_t *st, void *ctx)
 {
 	if (what == DASH_SETTINGS_SAVE) saved = *st, saves++;
 	if (what == DASH_AA_START) aa_starts++;
 	if (what == DASH_AA_STOP) aa_stops++;
+	if (what == DASH_RESTART) restarts++;
 }
 static int pressed; /* the action last pressed */
 static __attribute__((unused)) void on_press(int action, void *ctx) { presses++, pressed = action; }
@@ -178,6 +180,18 @@ static int tap_label(lv_obj_t *o, const char *text) /* (shown ones only, as a fi
 	return 0;
 }
 
+/* A dialog's, a menu's or the toolbar's row tapped wherever the UI puts it: the top layer (the toolbar, the menus), or
+ * the screen, its front first (the car panel's list and the grid's picker: over what they were opened on) */
+static int tap_front(lv_obj_t *o, const char *text, int deep) /* (the front first among the screen's own and theirs: */
+{                                                            /* inside one of those, its rows in their order) */
+	if (lv_obj_is_hidden(o)) return 0;
+	if (deep >= 2) return tap_label(o, text);
+	for (int32_t i = (int32_t)lv_obj_get_child_count(o) - 1; i >= 0; i--)
+		if (tap_front(lv_obj_get_child(o, i), text, deep + 1)) return 1;
+	return 0;
+}
+static int tap_ui(const char *text) { return tap_label(lv_layer_top(), text) || tap_front(lv_screen_active(), text, 0); }
+
 /* The label reading [text] under [o], or NULL. */
 static lv_obj_t *find_label(lv_obj_t *o, const char *text)
 {
@@ -199,13 +213,15 @@ static lv_obj_t *find_shown_label(lv_obj_t *o, const char *text)
 	}
 	return NULL;
 }
+/* An image's asset: its source, or the asset a kept, scaled copy was made from (icon_scaled: its user data) */
+static const void *img_asset(lv_obj_t *c) { return lv_obj_get_user_data(c) ? lv_obj_get_user_data(c) : lv_image_get_src(c); }
 /* The object holding a shown image of [icon] (a button's card, a chip), or NULL: hidden pages left out. */
 static lv_obj_t *shown_with(lv_obj_t *o, const lv_image_dsc_t *icon)
 {
 	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
 		lv_obj_t *c = lv_obj_get_child(o, i), *f;
 		if (lv_obj_is_hidden(c)) continue;
-		if (lv_obj_check_type(c, &lv_image_class) && lv_image_get_src(c) == icon) return o;
+		if (lv_obj_check_type(c, &lv_image_class) && img_asset(c) == icon) return o;
 		if ((f = shown_with(c, icon))) return f;
 	}
 	return NULL;
@@ -216,7 +232,7 @@ static lv_obj_t *chip_with(lv_obj_t *o, const lv_image_dsc_t *icon)
 	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
 		lv_obj_t *c = lv_obj_get_child(o, i), *f;
 		if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) continue;   /* (the grid's buttons carry the same car action icons) */
-		if (lv_obj_check_type(c, &lv_image_class) && lv_image_get_src(c) == icon) return o;
+		if (lv_obj_check_type(c, &lv_image_class) && img_asset(c) == icon) return o;
 		if ((f = chip_with(c, icon))) return f;
 	}
 	return NULL;
@@ -226,6 +242,12 @@ static lv_obj_t *find_ui_label(const char *text)
 {
 	lv_obj_t *l = find_label(lv_screen_active(), text);
 	return l ? l : find_label(lv_layer_top(), text);
+}
+/* a shown one, on either */
+static lv_obj_t *find_ui_shown(const char *text)
+{
+	lv_obj_t *l = find_shown_label(lv_layer_top(), text);
+	return l ? l : find_shown_label(lv_screen_active(), text);
 }
 
 int main(int argc, char **argv)
@@ -299,12 +321,12 @@ int main(int argc, char **argv)
 		bad |= shot(d, out, "touch-massage-menu", &s, -1);
 #if DASH_PHONE_LAYOUT
 		dash_ui_set_action_cb(on_press, NULL);
-		bad |= expect(mc && tap_label(lv_layer_top(), "Soft") && presses == 1 && pressed == ACT_MASSAGE_L_SOFT,
+		bad |= expect(mc && tap_ui("Soft") && presses == 1 && pressed == ACT_MASSAGE_L_SOFT,
 			      "the massage menu: Soft pressed");
 		dash_ui_set_action_cb(NULL, NULL);
 		presses = 0;
 #else
-		tap_label(lv_layer_top(), "Soft");
+		tap_ui("Soft");
 #endif
 		bad |= shot(d, out, "touch-massage-closed", &s, -1);
 		scenes[1].fill(&s); /* highway */
@@ -327,26 +349,26 @@ int main(int argc, char **argv)
 		clock_ms += 600; /* (past the panel's first moment, which takes no taps) */
 		bad |= expect(tap_label(lv_screen_active(), "Left Seat Profile"), "the car panel: a seat profile's button");
 		bad |= shot(d, out, "touch-car-panel-choice", &s, -1);
-		bad |= expect(tap_label(lv_layer_top(), "Execute"), "its choice: Execute");
+		bad |= expect(tap_ui("Execute"), "its choice: Execute");
 		bad |= shot(d, out, "touch-car-panel-menu", &s, -1);
-		bad |= expect(find_label(lv_layer_top(), "Profile 4") != NULL, "its menu: the four profiles");
-		tap_label(lv_layer_top(), "Profile 2");
+		bad |= expect(find_ui_shown("Profile 4") != NULL, "its menu: the four profiles");
+		tap_ui("Profile 2");
 		clock_ms += 600;
-		bad |= expect(tap_label(lv_screen_active(), "Set to R") && tap_label(lv_layer_top(), "Execute"), "the car panel: a gear executed");
+		bad |= expect(tap_label(lv_screen_active(), "Set to R") && tap_ui("Execute"), "the car panel: a gear executed");
 		bad |= shot(d, out, "touch-car-panel-confirm", &s, -1);
-		bad |= expect(find_label(lv_layer_top(), "Press it on the car now?") != NULL, "a gear: asked first");
-		tap_label(lv_layer_top(), "Cancel");
+		bad |= expect(find_ui_shown("Press it on the car now?") != NULL, "a gear: asked first");
+		tap_ui("Cancel");
 		clock_ms += 600;
-		bad |= expect(tap_label(lv_screen_active(), "Glovebox") && tap_label(lv_layer_top(), "Add to home screen"),
+		bad |= expect(tap_label(lv_screen_active(), "Glovebox") && tap_ui("Add to home screen"),
 			      "the car panel: the glovebox to the home screen");
 		bad |= shot(d, out, "touch-car-panel-slots", &s, -1);
-		bad |= expect(tap_label(lv_layer_top(), "Left 2: Mirror tilt"), "in place of the mirror's button");
+		bad |= expect(tap_ui("Left 2: Mirror tilt"), "in place of the mirror's button");
 		bad |= shot(d, out, "touch-slot-glovebox", &s, DASH_VIEW_DASH);
 		bad |= expect(shown_with(lv_screen_active(), &ic_a_svg_open_glovebox) != NULL, "the dash: the glovebox in the mirror's place");
 		dash_ui_show(DASH_VIEW_CAR_PANEL); /* one whose symbol others share: its own icon, a badge telling it apart */
 		clock_ms += 600;
-		bad |= expect(tap_label(lv_screen_active(), "Toggle FL") && tap_label(lv_layer_top(), "Add to home screen") &&
-			      tap_label(lv_layer_top(), "Left 3: Front left door"), "the car panel: a seat heater to the home screen");
+		bad |= expect(tap_label(lv_screen_active(), "Toggle FL") && tap_ui("Add to home screen") &&
+			      tap_ui("Left 3: Front left door"), "the car panel: a seat heater to the home screen");
 		bad |= shot(d, out, "touch-slot-tag", &s, DASH_VIEW_DASH);
 		bad |= expect(shown_with(lv_screen_active(), &ic_a_seat_heat_p_mt_fl) != NULL,
 			      "the dash: the seat heater's own icon (its seat map: the front left, toggled)");
@@ -395,7 +417,7 @@ int main(int argc, char **argv)
 			bad |= expect(soft && hard && sa.y2 <= PJ_RGN_Y && sa.x2 <= PJ_RGN_X + PJ_RGN_W && ha.y1 < ca.y2 &&
 				      sa.x1 < ca.x2 && sa.x2 > ca.x1, "the split's massage menu: across the band, by its chip");
 		}
-		tap_label(lv_layer_top(), "Soft");
+		tap_ui("Soft");
 #endif
 		s.blind_l = true, s.ind_r = true; /* a car in the left blind spot, the right indicator on */
 		bad |= shot(d, out, "project-blind", &s, DASH_VIEW_PROJECT);
@@ -474,7 +496,7 @@ int main(int argc, char **argv)
 		dash_ui_show(DASH_VIEW_SETTINGS); /* the Panda's address: the same editor, one field */
 		dash_ui_settings_tab(DASH_SET_COMMANDER);
 		bad |= shot(d, out, "touch-settings-commander-host", &s, DASH_VIEW_SETTINGS);
-		if (!tap_label(lv_screen_active(), "Panda host")) tap_label(lv_layer_top(), "Panda host");
+		if (!tap_label(lv_screen_active(), "Panda host")) tap_ui("Panda host");
 		bad |= shot(d, out, "touch-network-host", &s, -1);
 		dash_ui_show(DASH_VIEW_SETTINGS);
 		dash_ui_settings_tab(DASH_SET_COMMANDER);
@@ -816,7 +838,7 @@ int main(int argc, char **argv)
 		saves = 0;
 		touch(W / 10, H / 4, 900); /* on the move (72 km/h): no edit mode */
 		bad |= shot(d, out, "grid-moving-hold", &s, -1);
-		bad |= expect(!find_shown_label(lv_layer_top(), "Done"), "the grid's edit mode: not on the move");
+		bad |= expect(!find_ui_shown("Done"), "the grid's edit mode: not on the move");
 		s.gs[BS_SPEED] = 0, s.speed = 0; /* parked */
 		clock_ms += 800;
 		bad |= shot(d, out, "grid-parked", &s, -1);
@@ -825,16 +847,16 @@ int main(int argc, char **argv)
 		clock_ms += 800;
 		touch(W / 10, H / 4, 48);
 		bad |= shot(d, out, "grid-edit-menu", &s, -1);
-		bad |= expect(tap_label(lv_layer_top(), "   4x2") && saves >= 1 && !strncmp(saved.grid, "speed:4x2@0,0;", 14),
+		bad |= expect(tap_ui("   4x2") && saves >= 1 && !strncmp(saved.grid, "speed:4x2@0,0;", 14),
 			      "the grid's menu: the speedometer at 4x2, saved");
 		clock_ms += 800;
-		bad |= expect(tap_label(lv_layer_top(), "Undo") && !strncmp(saved.grid, "speed:2x2", 9), "the grid's Undo: the 2x2 back, saved");
+		bad |= expect(tap_ui("Undo") && !strncmp(saved.grid, "speed:2x2", 9), "the grid's Undo: the 2x2 back, saved");
 		bad |= shot(d, out, "grid-undone", &s, -1); /* (a frame: built again) */
 		clock_ms += 800;
 		touch(W / 10, H / 4, 48);
 		clock_ms += 800; /* (the picker takes no tap in its first 300 ms) */
-		bad |= expect(tap_label(lv_layer_top(), "   4x2") && !strncmp(saved.grid, "speed:4x2@0,0;", 14), "the grid's menu again: 4x2");
-		bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's edit mode: Done");
+		bad |= expect(tap_ui("   4x2") && !strncmp(saved.grid, "speed:4x2@0,0;", 14), "the grid's menu again: 4x2");
+		bad |= expect(tap_ui("Done"), "the grid's edit mode: Done");
 		bad |= shot(d, out, "grid-edited", &s, -1);
 		/* the default set back from an empty layout */
 		st.grid[0] = 0;
@@ -950,11 +972,11 @@ int main(int argc, char **argv)
 			touch(W / 10, H / 4, 48); /* the first widget's menu */
 			bad |= shot(d, out, "grid-pages-menu", &s, -1); /* (laid out: the menu's rows where they show) */
 			clock_ms += 800; /* (the picker takes no tap in its first 300 ms) */
-		bad |= expect(tap_label(lv_layer_top(), "Remove") && saves >= 1 && !strcmp(saved.grid, "stat:2x2@2,0:power;|;stat:2x1@0,0:range"), /* (the power where it was) */
+		bad |= expect(tap_ui("Remove") && saves >= 1 && !strcmp(saved.grid, "stat:2x2@2,0:power;|;stat:2x1@0,0:range"), /* (the power where it was) */
 				      "the grid's pages: a widget removed from the first, the second's stays there");
 			bad |= shot(d, out, "grid-pages-removed", &s, -1);
 			bad |= expect(!find_shown_label(gr, "RANGE"), "the grid's pages: nothing came over");
-			bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's pages: Done");
+			bad |= expect(tap_ui("Done"), "the grid's pages: Done");
 			st.grid[0] = 0;
 			dash_ui_settings(&st);
 			bad |= shot(d, out, "grid-pages-default", &s, -1); /* (a frame: the default set built again) */
@@ -972,7 +994,7 @@ int main(int argc, char **argv)
 			touch(W / 10, H / 4, 48);
 			bad |= shot(d, out, "grid-places-menu", &s, -1);
 			clock_ms += 800;
-			bad |= expect(tap_label(lv_layer_top(), "   4x2") && strstr(saved.grid, "speed:4x2@0,0") && strstr(saved.grid, "battery:2x2@4,0") &&
+			bad |= expect(tap_ui("   4x2") && strstr(saved.grid, "speed:4x2@0,0") && strstr(saved.grid, "battery:2x2@4,0") &&
 				      !strstr(saved.grid, "power:2x2@2,0"), "the grid's places: bigger, the power in its way moved on");
 			char moved[64] = "";
 			const char *pw = strstr(saved.grid, "power:2x2@");
@@ -982,10 +1004,10 @@ int main(int argc, char **argv)
 			touch(W / 10, H / 4, 48);
 			bad |= shot(d, out, "grid-places-menu-2", &s, -1);
 			clock_ms += 800;
-			bad |= expect(tap_label(lv_layer_top(), "   2x2") && strstr(saved.grid, "speed:2x2@0,0") && moved[0] && strstr(saved.grid, moved) &&
+			bad |= expect(tap_ui("   2x2") && strstr(saved.grid, "speed:2x2@0,0") && moved[0] && strstr(saved.grid, moved) &&
 				      strstr(saved.grid, "battery:2x2@4,0"), "the grid's places: smaller, the others where they were");
 			bad |= shot(d, out, "grid-places-smaller", &s, -1);
-			bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's places: Done");
+			bad |= expect(tap_ui("Done"), "the grid's places: Done");
 			st.grid[0] = 0;
 			dash_ui_settings(&st);
 			bad |= shot(d, out, "grid-places-default", &s, -1);
@@ -1007,7 +1029,7 @@ int main(int argc, char **argv)
 			swipe(a.x1 + 6, a.y1 + 6, a.x1 + 6 - (a.x2 - a.x1), a.y1 + 6);
 			bad |= expect(cap && saves >= 1 && !strcmp(saved.grid, "stat:4x2@0,0:range"), "the grid's top-left handle: 4x2 from column 0");
 			bad |= shot(d, out, "grid-tl-resized", &s, -1);
-			bad |= expect(tap_label(lv_layer_top(), "Done"), "the grid's top-left handle: Done");
+			bad |= expect(tap_ui("Done"), "the grid's top-left handle: Done");
 			st.grid[0] = 0;
 			dash_ui_settings(&st);
 			bad |= shot(d, out, "grid-tl-default", &s, -1);
@@ -1033,7 +1055,7 @@ int main(int argc, char **argv)
 			bad |= expect(sp && saves >= 1 && !strncmp(saved.grid, "speed:4x2@0,0;", 14), "the grid's handle: the speedometer at 4x2");
 			bad |= shot(d, out, "grid-handle-resized", &s, -1);
 			clock_ms += 800;
-			bad |= expect(tap_label(lv_layer_top(), "Undo") && !strcmp(saved.grid, fix), "the grid's handle: undone (the layout as it was)");
+			bad |= expect(tap_ui("Undo") && !strcmp(saved.grid, fix), "the grid's handle: undone (the layout as it was)");
 			bad |= shot(d, out, "grid-handle-undone", &s, -1);
 			{ /* the handle pulled left (to shrink) on a grid of two pages: no page turned under it */
 				lv_obj_t *sp2 = find_shown_label(gr, "km/h");
@@ -1044,7 +1066,7 @@ int main(int argc, char **argv)
 				bad |= shot(d, out, "grid-handle-left", &s, -1);
 				bad |= expect(sp2 && find_shown_label(gr, "km/h"), "the grid's handle pulled left: the page kept");
 				clock_ms += 800;
-				tap_label(lv_layer_top(), "Undo");
+				tap_ui("Undo");
 				bad |= shot(d, out, "grid-handle-left-undone", &s, -1);
 			}
 			lv_obj_t *lk = shown_with(gr, &ic_a_lock); /* (a button shows its icon alone) */
@@ -1063,7 +1085,7 @@ int main(int argc, char **argv)
 			bad |= expect(lk && br && at && at > br, "the grid's drag between pages: Lock on the second page");
 			bad |= shot(d, out, "grid-dragged-page", &s, -1);
 			clock_ms += 800;
-			bad |= expect(tap_label(lv_layer_top(), "Undo") && tap_label(lv_layer_top(), "Done"), "the grid's drag between pages: undone, Done");
+			bad |= expect(tap_ui("Undo") && tap_ui("Done"), "the grid's drag between pages: undone, Done");
 			bad |= shot(d, out, "grid-handles-done", &s, -1);
 			clock_ms += 800;
 			swipe(W / 4, H / 2, W * 3 / 4, H / 2); /* (back to the first page) */
@@ -1083,7 +1105,7 @@ int main(int argc, char **argv)
 			bad |= shot(d, out, "grid-dragged", &s, -1);
 			bad |= expect(sp && bat && saves >= 1 && !strncmp(saved.grid, "battery:2x2@0,0;power:2x2@2,0;speed:2x2@4,0;", 44), /* (the same size: swapped) */
 				      "the grid's drag and drop: the speedometer in the battery's place");
-			tap_label(lv_layer_top(), "Done");
+			tap_ui("Done");
 		}
 		{ /* the edit mode's remove button, at a card's top-right corner: the widget gone at once; Undo brings it back */
 			lv_obj_t *gr = dash_ui_grid();
@@ -1105,9 +1127,9 @@ int main(int argc, char **argv)
 			bad |= expect(sp && saves >= 1 && !strstr(saved.grid, "speed:") && strstr(saved.grid, "power:"),
 				      "the edit mode's remove button: the speedometer gone");
 			clock_ms += 800;
-			bad |= expect(tap_label(lv_layer_top(), "Undo") && !strcmp(saved.grid, fix), "the remove undone");
+			bad |= expect(tap_ui("Undo") && !strcmp(saved.grid, fix), "the remove undone");
 			clock_ms += 800;
-			tap_label(lv_layer_top(), "Done");
+			tap_ui("Done");
 		}
 		{ /* Android Auto inside its widget: offered (its region written) and started by itself as it comes into view,
 		   * ready; then a session in it: no split, the grid stays, nothing of LVGL's over the picture (a blind spot's
@@ -1163,36 +1185,36 @@ int main(int argc, char **argv)
 				clock_ms += 800;
 				touch((sa.x1 + sa.x2) / 2, (sa.y1 + sa.y2) / 2, 900);
 				bad |= shot(d, out, "grid-aa-edit", &s, -1);
-				bad |= expect(sp && aa_stops == 1 && find_shown_label(lv_layer_top(), "Done"), "the edit mode: Android Auto stopped");
+				bad |= expect(sp && aa_stops == 1 && find_ui_shown("Done"), "the edit mode: Android Auto stopped");
 				clock_ms += 800;
-				bad |= expect(tap_label(lv_layer_top(), "Add widget"), "the edit mode: Add widget");
+				bad |= expect(tap_ui("Add widget"), "the edit mode: Add widget");
 				bad |= shot(d, out, "grid-add-list", &s, -1);
-				bad |= expect(find_shown_label(lv_layer_top(), "Tyres and brakes") && find_shown_label(lv_layer_top(), "Figures…"),
+				bad |= expect(find_ui_shown("Tyres and brakes") && find_ui_shown("Figures…"),
 					      "the add list: its groups' headings and figures");
 				saves = 0;
-				bad |= expect(tap_label(lv_layer_top(), "Clock") && saves >= 1 && strstr(saved.grid, "clock:1x1@"), "the add list: a clock added");
+				bad |= expect(tap_ui("Clock") && saves >= 1 && strstr(saved.grid, "clock:1x1@"), "the add list: a clock added");
 				clock_ms += 800;
-				tap_label(lv_layer_top(), "Add widget");
+				tap_ui("Add widget");
 				bad |= shot(d, out, "grid-add-list-2", &s, -1);
-				bad |= expect(tap_label(lv_layer_top(), "Figures…"), "the add list: a group's figures");
+				bad |= expect(tap_ui("Figures…"), "the add list: a group's figures");
 				bad |= shot(d, out, "grid-add-figures", &s, -1);
 				saves = 0;
-				bad |= expect(tap_label(lv_layer_top(), "Range") && saves >= 1 && strstr(saved.grid, ":range"),
+				bad |= expect(tap_ui("Range") && saves >= 1 && strstr(saved.grid, ":range"),
 					      "the battery's figures: the range added");
 				clock_ms += 800; /* the buttons' list: each with its icon and its name (on the grid: the icon alone) */
-				tap_label(lv_layer_top(), "Add widget");
+				tap_ui("Add widget");
 				clock_ms += 800;
-				bad |= expect(tap_label(lv_layer_top(), "Buttons…"), "the add list: the buttons");
+				bad |= expect(tap_ui("Buttons…"), "the add list: the buttons");
 				clock_ms += 800;
-				bad |= expect(tap_label(lv_layer_top(), "Climate"), "the buttons: the climate's");
+				bad |= expect(tap_ui("Climate"), "the buttons: the climate's");
 				bad |= shot(d, out, "grid-add-buttons", &s, -1);
-				bad |= expect(find_shown_label(lv_layer_top(), "Defog/Defrost") && shown_with(lv_layer_top(), &ic_a_svg_clim_defog_defrost),
+				bad |= expect(find_ui_shown("Defog/Defrost") && shown_with(dash_ui_grid(), &ic_a_svg_clim_defog_defrost),
 					      "the buttons' list: a name with its icon");
 				clock_ms += 800;
 				touch(2, 2, 60); /* (closed: a tap off it) */
 				remove(up); /* the stop gone through */
 				clock_ms += 800;
-				bad |= expect(tap_label(lv_layer_top(), "Done"), "the edit mode: Done");
+				bad |= expect(tap_ui("Done"), "the edit mode: Done");
 				bad |= shot(d, out, "grid-aa-edit-done", &s, -1);
 				bad |= expect(aa_starts == 1, "the edit mode done: Android Auto started again, once");
 				bad |= shot(d, out, "grid-aa-edit-done-2", &s, -1);
@@ -1206,6 +1228,20 @@ int main(int argc, char **argv)
 		finger = NULL;
 		dash_ui_settings(&(dash_settings_t){.minor_figures = true,
 						    .cards = {DASH_CARD_BUTTONS, DASH_CARD_CAR, DASH_CARD_ENERGY, DASH_CARD_G}});
+	}
+	{ /* the last: Restart's word over everything (the UI is held from here: nothing may come after this) */
+		dash_state_t s;
+		scenes[0].fill(&s);
+		restarts = 0;
+		dash_ui_set_settings_cb(on_save, NULL);
+		dash_ui_show(DASH_VIEW_SETTINGS), dash_ui_settings_tab(DASH_SET_SYSTEM);
+		bool two = tap_ui("Restart") && tap_ui("Tap again to restart");
+		bad |= expect(two && find_label(lv_layer_sys(), "Restarting...") && !restarts, "Restart tapped twice: its word over all, at once");
+		clock_ms += 150;
+		lv_timer_handler();
+		bad |= expect(restarts == 1, "Restart: asked for once the word is drawn");
+		bad |= shot(d, out, "touch-settings-restarting", &s, -1);
+		dash_ui_set_settings_cb(NULL, NULL);
 	}
 	return bad;
 }
