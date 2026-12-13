@@ -2,10 +2,11 @@
 // test_glow: spike-vdec's edge glows against what the framebuffer should hold, worked out apart from its code: random
 // steps (a glow named, changed or taken away on either side, in the old two-field form too; a picture shown; one
 // refused; a still picture's turn; the UI painting its own pixels beside the picture again, a gap's among them; the
-// picture away and back through show_next, the UI painting all of it meanwhile or nothing) over a stand-in
-// framebuffer, for the Dash's regions (the split's, CarPlay's four columns further in, a grid widget's at either end)
-// unscaled and scaled. After each look of the decoder's the whole framebuffer is the last picture with each glow asked
-// for blended over it, and over the UI's pixels of a gap as they are now, the UI's other pixels as it painted them.
+// picture away and back through show_next, the UI painting all of it meanwhile, some of it or nothing, a glow changing
+// meanwhile) over a stand-in framebuffer, for the Dash's regions (the split's, CarPlay's four columns further in, a
+// grid widget's at either end) unscaled and scaled. After each look of the decoder's the whole framebuffer is the last
+// picture with each glow asked for blended over it, and over the UI's pixels of a gap as they are now, the UI's other
+// pixels as it painted them.
 // The F133's regions when built for RISC-V (run under qemu-riscv64). -ffp-contract=off: a compiler that fuses a
 // multiply and an add (ARM64's, RISC-V's) rounds a strength one apart between the code's sum and this file's.
 //   cc -O2 -Wall -ffp-contract=off -fsanitize=address,undefined -o /tmp/test_glow app/vdec/test_glow.c -lpthread &&
@@ -174,6 +175,15 @@ static void run(int x, int y, int w, int h, int scaled, int steps)
 			if (rnd() % 3) {
 				for (size_t q = 0; q < FBN; q++) U[q] = (uint8_t)rnd();
 				memcpy(fb_mem, U, FBN);
+			}
+			if (rnd() % 2) write_glow(rnd() % 2, rand_glow(rnd() % 2 ? 0 : 1));   /* a glow comes, changes or goes meanwhile */
+			if (rnd() % 3 == 0) {   /* and the UI paints only some of the pixels beside the picture */
+				int s = rnd() % 2, d0 = s ? cv_w - rgn_x - rgn_w : rgn_x;
+				for (int dist = d0 - 8 < 0 ? 0 : d0 - 8; dist < d0; dist += 2)
+					for (int y = 0; y < cv_h; y += 3) {
+						size_t q = at(s ? cv_w - 1 - dist : dist, y);
+						for (int k = 0; k < 4; k++) U[q + k] = fb_mem[q + k] = (uint8_t)rnd();
+					}
 			}
 			vis_now = 1;
 			if (shown) {
