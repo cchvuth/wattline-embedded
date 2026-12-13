@@ -45,7 +45,7 @@ jobs:
         run: |
           cc -O2 -Wall -Werror -o /tmp/spike-vdec app/vdec/spike-vdec.c && /tmp/spike-vdec --rotate
           cc -O2 -Wall -ffp-contract=off -fsanitize=address,undefined -o /tmp/test_glow app/vdec/test_glow.c -lpthread && ASAN_OPTIONS=detect_leaks=0 /tmp/test_glow
-      - name: The decoder as the F133 screen builds it (RISC-V, run under qemu): its picture conversion and its edge glows over the F133's regions
+      - name: The decoder as the F133 screen builds it (RISC-V, run under qemu), its picture conversion and its edge glows over the F133's regions
         run: |
           riscv64-linux-gnu-gcc -O2 -Wall -Werror -static -o /tmp/spike-vdec-rv app/vdec/spike-vdec.c && qemu-riscv64 /tmp/spike-vdec-rv --rotate
           riscv64-linux-gnu-gcc -O2 -Wall -ffp-contract=off -static -o /tmp/test_glow-rv app/vdec/test_glow.c -lpthread && qemu-riscv64 /tmp/test_glow-rv
