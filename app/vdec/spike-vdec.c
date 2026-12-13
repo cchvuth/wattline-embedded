@@ -1061,12 +1061,12 @@ static void fb_show(dec_t *D)
 	const uint8_t *cy = D->cap[D->last_ci].p, *cuv = cy + (size_t)D->stride * D->ah;
 	uint8_t *yy = D->fb_cram, *uv = D->cached ? NULL : D->fb_cram + (size_t)D->stride * D->ah;
 	int mid = rgn_h / 2 & ~7;   /* the two bands' split: in 8s for the NEON path (the Dash's 240; the F133's 264) */
-	span[0] = (span_t){0, rgn_w, fb_rgn, fb_line}, nspan = 1;
-	if (fb_fd >= 0) glow_sync(1);   /* (the columns under a glow by way of its kept rows; not --stream-test's) */
+	span[0] = (span_t){0, rgn_w, fb_rgn, fb_line}, nspan = 1;   /* (the glows': glow_sync, once the picture is sure to be drawn) */
 	if (crop_w >= rgn_w && crop_h >= rgn_h) {   /* the region's window from the frame's middle, unscaled */
 		int sx = ((crop_w - rgn_w) / 2 + crop_x) & ~1, sy = ((crop_h - rgn_h) / 2 + crop_y) & ~1;   /* even: NV12 */
 		if (sx < 0 || sy < 0 || sx + rgn_w > D->stride || sy + rgn_h > D->ah) { D->last_ci = -1; return; }   /* parse_sps bounds it: belt and braces */
 		band_t top = { D, cy, cuv, yy, uv, sx, sy, 0, mid }, bot = { D, cy, cuv, yy, uv, sx, sy, mid, rgn_h };
+		if (fb_fd >= 0) glow_sync(1);   /* (not --stream-test's; after the checks: a picture refused leaves the glows as they are) */
 		two_bands(band_show, &top, &bot);
 	} else {   /* a smaller frame (AA's lower setting: 480p): its middle window of the region's shape (where the phone
 	            * lays its UI out, aa.c), scaled up to fill the region without stretching; a band each, as above */
@@ -1086,6 +1086,7 @@ static void fb_show(dec_t *D)
 		for (int ox = 0; ox < rgn_w; ox++) xmap[ox] = ox * sw / rgn_w;
 		scale_t top = { sy0 + (size_t)sy * D->stride + sx, suv + (size_t)(sy / 2) * D->stride + sx, D->stride, sh, 0, mid }, bot = top;
 		bot.y0 = mid, bot.y1 = rgn_h;
+		if (fb_fd >= 0) glow_sync(1);
 		two_bands(scale_band, &top, &bot);
 	}
 	if (fb_fd >= 0) glow_put();
@@ -1289,8 +1290,10 @@ static size_t stream_nals(uint8_t *buf, size_t len, dec_t *D, int *set, int eof,
  * put back as the rest; a picture shown does not redraw them, so they stay as blended). The rows under a glow are kept
  * and put back when it goes or changes (reading the mapping back is as fast as RAM: 0.35 ms for the F133's 131 x 540);
  * a picture shown since needs none of its own put back. */
+#ifndef PJ_GLOW   /* (test_glow.c names its own) */
 #define PJ_GLOW "/run/dash-pj-glow"
 #define PJ_GLOW_R "/run/dash-pj-glow-r"
+#endif
 /* a glow's strengths, of 256: n canvas columns, the first d0 from the canvas's side, each over h rows in the
  * framebuffer's order (its i is canvas row y0 + h - 1 - i) on a canvas ch tall */
 static void glow_map(uint8_t *m, int n, int h, int d0, int y0, int w, int a, int ch)
@@ -1398,7 +1401,10 @@ static void show_next(dec_t *D, double *last_show_t, int *vis, double *reshow_at
 	int v = access(PJ_VISIBLE, F_OK) == 0;
 	if (v && !*vis) *reshow_at = now() + 0.25;   /* just shown again: drawn now, and again after the UI's repaint */
 	*vis = v;
-	if (!v) { D->npend = 0; return; }   /* not on screen: nothing to catch up on (newest_ci is shown when it comes back) */
+	if (!v) {   /* not on screen: nothing to catch up on (newest_ci is shown when it comes back); the UI's there now */
+		D->npend = 0, glow[0].on = glow[1].on = glow[0].gap_on = glow[1].gap_on = 0;
+		return;
+	}
 	D->last_ci = D->pend[0], D->pend[0] = D->pend[1], D->npend--;
 	*last_show_t = now(), fb_show(D);   /* the gap from this show's start: its own time counts in it (the glows: drawn with it) */
 	if (*reshow_at && *last_show_t >= *reshow_at) *reshow_at = 0;   /* drawn after the UI's repaint: no reshow needed */
