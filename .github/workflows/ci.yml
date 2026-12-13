@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libglib2.0-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libglib2.0-dev gcc-riscv64-linux-gnu libc6-dev-riscv64-cross qemu-user
       - name: Build + self-test the Android Auto receiver (aa), and a session with a fake phone (--conn-test)
         run: |
           cc -O2 -Wall -DAA_BT $(pkg-config --cflags gio-2.0 gio-unix-2.0) \
@@ -45,6 +45,10 @@ jobs:
         run: |
           cc -O2 -Wall -Werror -o /tmp/spike-vdec app/vdec/spike-vdec.c && /tmp/spike-vdec --rotate
           cc -O2 -Wall -ffp-contract=off -fsanitize=address,undefined -o /tmp/test_glow app/vdec/test_glow.c -lpthread && ASAN_OPTIONS=detect_leaks=0 /tmp/test_glow
+      - name: The decoder as the F133 screen builds it (RISC-V, run under qemu): its picture conversion and its edge glows over the F133's regions
+        run: |
+          riscv64-linux-gnu-gcc -O2 -Wall -Werror -static -o /tmp/spike-vdec-rv app/vdec/spike-vdec.c && qemu-riscv64 /tmp/spike-vdec-rv --rotate
+          riscv64-linux-gnu-gcc -O2 -Wall -ffp-contract=off -static -o /tmp/test_glow-rv app/vdec/test_glow.c -lpthread && qemu-riscv64 /tmp/test_glow-rv
       - name: The F133 screen's tools (mcud against a pty playing its MCU; aa mcu through mcud; the update's try and keep; dash-aa; the quick restart; the scripts' log fallbacks; nolog; the card's /data; the initramfs' boot picture)
         run: |
           cc -O2 -Wall -o /tmp/mcud os-f133/package/mcud/src/mcud.c && python3 -I os-f133/package/mcud/src/test_mcud.py /tmp/mcud

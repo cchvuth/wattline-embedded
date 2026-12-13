@@ -1,18 +1,26 @@
 // SPDX-License-Identifier: MIT
 // test_glow: spike-vdec's edge glows against what the framebuffer should hold, worked out apart from its code: random
 // steps (a glow named, changed or taken away on either side, in the old two-field form too; a picture shown; one
-// refused; a still picture's turn; the picture away and back) over a stand-in framebuffer, for the Dash's regions (the
-// split's, CarPlay's four columns further in, a grid widget's at either end) unscaled and scaled. After each step the
-// whole framebuffer is the last picture with each glow asked for blended over it, the UI's pixels outside it as they
-// were. The F133's regions when built for RISC-V (run under qemu-riscv64). -ffp-contract=off: a compiler that fuses a
+// refused; a still picture's turn; the UI painting its own pixels beside the picture again, a gap's among them; the
+// picture away and back through show_next, the UI painting all of it meanwhile or nothing) over a stand-in
+// framebuffer, for the Dash's regions (the split's, CarPlay's four columns further in, a grid widget's at either end)
+// unscaled and scaled. After each look of the decoder's the whole framebuffer is the last picture with each glow asked
+// for blended over it, and over the UI's pixels of a gap as they are now, the UI's other pixels as it painted them.
+// The F133's regions when built for RISC-V (run under qemu-riscv64). -ffp-contract=off: a compiler that fuses a
 // multiply and an add (ARM64's, RISC-V's) rounds a strength one apart between the code's sum and this file's.
 //   cc -O2 -Wall -ffp-contract=off -fsanitize=address,undefined -o /tmp/test_glow app/vdec/test_glow.c -lpthread &&
 //   ASAN_OPTIONS=detect_leaks=0 /tmp/test_glow
 #define PJ_GLOW "/tmp/wattline-test-glow-l"
 #define PJ_GLOW_R "/tmp/wattline-test-glow-r"
 #define main vdec_main
+#include <unistd.h>
+static int test_access(const char *p, int m);
+#define access test_access   /* show_next asks whether the picture is on screen (PJ_VISIBLE): answered here */
 #include "spike-vdec.c"
 #undef main
+#undef access
+static int vis_now = 1;
+static int test_access(const char *p, int m) { return strcmp(p, PJ_VISIBLE) ? access(p, m) : vis_now ? 0 : -1; }
 
 static uint8_t *U;         /* the UI's pixels (whole fb) */
 static uint8_t *P;         /* the last picture drawn whole, no glow (whole fb incl. UI around) */
@@ -148,20 +156,43 @@ static void run(int x, int y, int w, int h, int scaled, int steps)
 	write_glow(0, (gp_t){0}); write_glow(1, (gp_t){0});
 	int shown = 0, vis = 1;
 	for (int st = 0; st < steps; st++) {
-		int op = rnd() % 10;
+		int op = rnd() % 12;
 		if (op < 3) write_glow(rnd() % 2, rand_glow(rnd() % 2 ? 0 : 1));
 		else if (op < 6 && vis) { new_picture(); draw_ref(); D.last_ci = 0; fb_show(&D); shown = 1; check("fb_show", st); }
 		else if (op == 8 && vis && shown) {   /* a picture fb_show refuses (out of its bounds): the glows as they were */
 			int ah0 = D.ah; D.ah = 2; D.last_ci = 0; int sh0 = D.shown; fb_show(&D); D.ah = ah0;
-			if (D.shown != sh0) printf("not refused?\n");
+			if (D.shown != sh0) printf("FAIL step %d: a picture out of its bounds was drawn\n", st), fails++;
 			glow_sync(0); check("refused fb_show + glow_sync(0)", st);
 		}
 		else if (op < 9 && vis && shown) { glow_sync(0); check("glow_sync(0)", st); }
-		else if (op == 9) {   /* the picture away and back: the UI repaints all, the reshow draws again */
-			glow[0].on = glow[1].on = glow[0].gap_on = glow[1].gap_on = 0;
-			for (size_t q = 0; q < FBN; q++) U[q] = (uint8_t)rnd();
-			memcpy(fb_mem, U, FBN);
-			if (shown) { draw_ref(); D.last_ci = 0; fb_show(&D); check("reshow", st); }
+		else if (op == 9) {   /* the picture away and back, as the stream's loop sees it (show_next): the UI paints all of
+		                       * the screen meanwhile, or (one time in three) nothing: nothing is then blended twice */
+			double last = 0, reshow = 0; int v = 1;
+			vis_now = 0, D.pend[0] = 0, D.npend = 1;
+			show_next(&D, &last, &v, &reshow);
+			if (v || D.npend) printf("FAIL step %d: a picture kept waiting while off the screen\n", st), fails++;
+			if (rnd() % 3) {
+				for (size_t q = 0; q < FBN; q++) U[q] = (uint8_t)rnd();
+				memcpy(fb_mem, U, FBN);
+			}
+			vis_now = 1;
+			if (shown) {
+				if (rnd() % 2) new_picture();
+				draw_ref(); D.pend[0] = 0, D.npend = 1, last = 0;
+				show_next(&D, &last, &v, &reshow); check("away and back", st);
+			}
+		}
+		else if (op >= 10) {   /* the UI paints some of its pixels beside the picture again: checked at the decoder's next look
+		                        * (now, half the time; else whatever comes next: a picture, another glow) */
+			int s = rnd() % 2, d0 = s ? cv_w - rgn_x - rgn_w : rgn_x, n = 1 + rnd() % 20;
+			int y0 = rnd() % cv_h, y1 = y0 + 1 + rnd() % (cv_h - y0);
+			if (rnd() % 2) y0 = 0, y1 = cv_h;
+			for (int dist = d0 - n < 0 ? 0 : d0 - n; dist < d0; dist++)
+				for (int y = y0; y < y1; y++) {
+					size_t q = at(s ? cv_w - 1 - dist : dist, y);
+					for (int k = 0; k < 4; k++) U[q + k] = P[q + k] = fb_mem[q + k] = (uint8_t)rnd();
+				}
+			if (shown && rnd() % 2) { glow_sync(0); check("the UI's paint beside the picture + glow_sync(0)", st); }
 		}
 	}
 	/* glows off at the end: everything back */

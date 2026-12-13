@@ -1286,10 +1286,12 @@ static size_t stream_nals(uint8_t *buf, size_t len, dec_t *D, int *set, int eof,
  * edge A * (1 - (y + 0.5) / H) in at canvas row y. One strength a column all the way down (a band from the picture's
  * edge) was the F133's straight edge; on the Dash it stood out from the slanted glow beside it. Only this program
  * draws on the picture. A landscape column is a framebuffer row here. A picture that starts a few columns past X
- * (CarPlay's, narrower than the split's region) leaves a gap neither draws: blended here too (the UI's pixels, kept and
- * put back as the rest; a picture shown does not redraw them, so they stay as blended). The rows under a glow are kept
- * and put back when it goes or changes (reading the mapping back is as fast as RAM: 0.35 ms for the F133's 131 x 540);
- * a picture shown since needs none of its own put back. */
+ * (CarPlay's, narrower than the split's region) leaves a gap neither draws: blended here too. Those are the UI's
+ * pixels, and it paints them again when it likes (the split's first frame, after this program's first picture): each
+ * is kept and blended, and at every look after that one still as it was blended is left, any other is the UI's new
+ * paint, kept and blended in its turn; put back, when the glow goes or changes, only where it is still as blended. The
+ * picture's rows under a glow are kept and put back when it goes or changes (reading the mapping back is as fast as
+ * RAM: 0.35 ms for the F133's 131 x 540); a picture shown since needs none of its own put back. */
 #ifndef PJ_GLOW   /* (test_glow.c names its own) */
 #define PJ_GLOW "/run/dash-pj-glow"
 #define PJ_GLOW_R "/run/dash-pj-glow-r"
@@ -1332,6 +1334,28 @@ static void glow_rows(uint8_t *base, long line, int h, int j0, int j1, int n, in
 /* each side's: nr of the picture's columns (in 16s) and gap columns outside it, towards the canvas's side: its rows
  * (base the first) are the gap's then the picture's on the left, the picture's then the gap's on the right */
 static struct glow { uint8_t *keep, *map, *base; int on, gap_on, use, rgb, w, a, gap, nr; } glow[2];   /* the left, the right */
+/* a glow's gap rows, the UI's pixels (kept: gap_on, what was under each). on: a pixel still as it was blended stays,
+ * any other (none kept yet: all) is kept and blended; off: one still as blended gets what was under it back */
+static void gap_rows(struct glow *g, int s, int h, int on)
+{
+	int n = g->gap + g->nr, g0 = s ? g->nr : 0, cb = g->rgb & 255, cg = g->rgb >> 8 & 255, cr = g->rgb >> 16 & 255;
+	for (int j = g0; j < g0 + g->gap; j++) {
+		uint8_t *p = g->base + j * fb_line, *k = g->keep + (size_t)j * h * 4;
+		const uint8_t *m = g->map + (size_t)(s ? n - 1 - j : j) * h;
+		for (int i = 0; i < h; i++, p += 4, k += 4) {   /* BGRx, as glow_blend */
+			int a = m[i], na = 256 - a;
+			if (g->gap_on && p[0] == (uint8_t)((k[0] * na + cb * a) >> 8) && p[1] == (uint8_t)((k[1] * na + cg * a) >> 8)
+			    && p[2] == (uint8_t)((k[2] * na + cr * a) >> 8)) {
+				if (!on) memcpy(p, k, 4);
+				continue;
+			}
+			if (!on) continue;   /* the UI's since: left as it is */
+			memcpy(k, p, 4);
+			p[0] = (uint8_t)((k[0] * na + cb * a) >> 8), p[1] = (uint8_t)((k[1] * na + cg * a) >> 8), p[2] = (uint8_t)((k[2] * na + cr * a) >> 8);
+		}
+	}
+	g->gap_on = on;
+}
 /* The glows as the dash asks for them now. picture: one is about to be drawn whole (fb_show): each glow wanted takes
  * its columns of it into its kept rows (span) and glow_put blends them into the framebuffer after. Else (a still
  * picture): a glow that came is blended over its rows as they are, one that went or changed has them put back. */
@@ -1355,10 +1379,10 @@ static void glow_sync(int picture)
 		if (nr > (rgn_w / 2 & ~15)) nr = rgn_w / 2 & ~15;
 		if (!nr) want = 0, gap = 0;
 		int same = want && (int)rgb == g->rgb && w == g->w && a == g->a && gap == g->gap && nr == g->nr, n = g->gap + g->nr;
-		int r0 = s ? 0 : g->gap, g0 = s ? g->nr : 0;   /* its rows: the picture's first, the gap's first */
+		int r0 = s ? 0 : g->gap;   /* the first of the picture's rows (the gap's: before them on the left, after on the right) */
 		if (g->on && !picture && !same) glow_rows(g->base, fb_line, rgn_h, r0, r0 + g->nr, n, s, 0, g->keep, NULL, 0);
 		if (picture || !same) g->on = 0;   /* (a picture: its columns are drawn again; the gap's are not its to draw) */
-		if (g->gap_on && !same) glow_rows(g->base, fb_line, rgn_h, g0, g0 + g->gap, n, s, 0, g->keep, NULL, 0), g->gap_on = 0;
+		if (g->gap_on && !same) gap_rows(g, s, rgn_h, 0);
 		g->use = 0;
 		if (!want) continue;
 		if (!same) {
@@ -1370,9 +1394,9 @@ static void glow_sync(int picture)
 			g->rgb = (int)rgb, g->w = w, g->a = a, g->gap = gap, g->nr = nr;
 			g->base = fb_rgn + (s ? (long)(rgn_w - nr) : -(long)gap) * fb_line;
 			glow_map(m, n, rgn_h, d0 - gap, ry, w, a, cv_h);
-			r0 = s ? 0 : gap, g0 = s ? nr : 0;
+			r0 = s ? 0 : gap;
 		}
-		if (g->gap && !g->gap_on) glow_rows(g->base, fb_line, rgn_h, g0, g0 + g->gap, n, s, g->rgb, g->keep, g->map, 1), g->gap_on = 1;
+		if (g->gap) gap_rows(g, s, rgn_h, 1);   /* at every look: what the UI painted there since is taken in */
 		if (picture) g->use = 1;
 		else if (!g->on) glow_rows(g->base, fb_line, rgn_h, r0, r0 + g->nr, n, s, g->rgb, g->keep, g->map, 1), g->on = 1;
 	}
@@ -1402,7 +1426,7 @@ static void show_next(dec_t *D, double *last_show_t, int *vis, double *reshow_at
 	if (v && !*vis) *reshow_at = now() + 0.25;   /* just shown again: drawn now, and again after the UI's repaint */
 	*vis = v;
 	if (!v) {   /* not on screen: nothing to catch up on (newest_ci is shown when it comes back); the UI's there now */
-		D->npend = 0, glow[0].on = glow[1].on = glow[0].gap_on = glow[1].gap_on = 0;
+		D->npend = 0, glow[0].on = glow[1].on = 0;   /* (a gap's pixels tell by themselves what the UI painted since) */
 		return;
 	}
 	D->last_ci = D->pend[0], D->pend[0] = D->pend[1], D->npend--;
@@ -1447,7 +1471,7 @@ static int decode_stream(int fd)
 			if (fb_fd >= 0 && v && reshow_at && now() >= reshow_at && D.newest_ci >= 0) {   /* (not --stream-test) */
 				D.last_ci = D.newest_ci; last_show_t = now(); fb_show(&D); reshow_at = 0, D.npend = 0;
 			}
-			if (!v) glow[0].on = glow[1].on = glow[0].gap_on = glow[1].gap_on = 0;   /* the picture away: the UI's there now, nothing of ours to put back */
+			if (!v) glow[0].on = glow[1].on = 0;   /* the picture away: the UI's there now, nothing of ours to put back */
 			/* a still picture: the glow comes and goes on it. Not while a reshow is due (the split just back: the
 			 * UI's own paint is there, or about to be, not the picture) */
 			else if (fb_fd >= 0 && D.shown && !reshow_at) glow_sync(0);
@@ -1548,12 +1572,26 @@ int main(int argc, char **argv)
 						die("--rotate: the slanted glow is wrong at column %d, row %d", x, i);
 				}
 			if (m[GH - 1] != 192 || m[0] >= 192) die("--rotate: the slanted glow is not full under the housing, or is at the foot");
-			/* a gap's rows and the picture's, blended and put back apart */
-			glow_rows(f, GL, GH, 0, 2, GW, 0, 0xE23D3D, k, m, 1), glow_rows(f, GL, GH, 2, GW, GW, 0, 0xE23D3D, k, m, 1);
+			/* a gap's rows (the UI's pixels) and the picture's, blended and put back apart */
+			struct glow tg = { .keep = k, .map = m, .base = f, .rgb = 0xE23D3D, .gap = 2, .nr = GW - 2 };
+			long line0 = fb_line;
+			fb_line = GL;
+			gap_rows(&tg, 0, GH, 1), glow_rows(f, GL, GH, 2, GW, GW, 0, 0xE23D3D, k, m, 1);
 			glow_rows(f, GL, GH, 2, GW, GW, 0, 0, k, NULL, 0);
 			if (memcmp(f + 2 * GL, was + 2 * GL, sizeof f - 2 * GL) || !memcmp(f, was, 2 * GL)) die("--rotate: the picture's rows back, the gap's left");
-			glow_rows(f, GL, GH, 0, 2, GW, 0, 0, k, NULL, 0);
-			if (memcmp(f, was, sizeof f)) die("--rotate: the gap's rows are not put back");
+			/* a gap pixel the UI paints again (the top row's, full strength): blended at the next look, the others as
+			 * they are (not blended twice); painted once more, it is left as the UI's when the glow goes */
+			uint8_t g1[2 * GL], *px = f + (GH - 1) * 4, ui[4] = { 9, 99, 199, 255 }, ui2[4] = { 250, 150, 50, 255 };
+			memcpy(g1, f, sizeof g1), memcpy(px, ui, 4);
+			gap_rows(&tg, 0, GH, 1);
+			if (px[0] != (9 * 64 + 0x3D * 192) >> 8 || px[1] != (99 * 64 + 0x3D * 192) >> 8 || px[2] != (199 * 64 + 0xE2 * 192) >> 8)
+				die("--rotate: the UI's new paint in the gap is not blended");
+			memcpy(g1 + (GH - 1) * 4, px, 4);
+			if (memcmp(f, g1, sizeof g1)) die("--rotate: the gap's other pixels changed at a second look");
+			memcpy(px, ui2, 4), memcpy(was + (GH - 1) * 4, ui2, 4);
+			gap_rows(&tg, 0, GH, 0);
+			if (memcmp(f, was, sizeof f) || tg.gap_on) die("--rotate: the gap's rows are not put back, or the UI's new paint is not left");
+			fb_line = line0;
 			/* a picture's row from its kept copy, blended on its way (glow_put's): as blended where it lies */
 			uint8_t src[GH * 4], out[GH * 4], inplace[GH * 4];
 			for (size_t q = 0; q < sizeof src; q++) src[q] = inplace[q] = (uint8_t)(q * 53 + 7);
