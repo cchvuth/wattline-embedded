@@ -864,6 +864,7 @@ static int rgn_x = 0, rgn_w = RGN_W;   /* --region X W: where on the canvas, and
 static const int rgn_h = RGN_H;        /* and always the panel's full height */
 #endif
 static int fb_fd = -1; static uint8_t *fb_mem = NULL, *fb_rgn = NULL; static long fb_line = 0, fb_len = 0;
+static int cv_w = 1920, cv_h = RGN_H;   /* the landscape canvas, the panel turned (fb_open): the glows' slant */
 static uint8_t *fb_scaled = NULL;   /* a smaller frame scaled up to the region's size (NV12), for the rotate */
 static uint16_t xmap[1920];         /* its source column for each of the region's columns (fb_show sets it) */
 static void fb_open(void)
@@ -874,6 +875,7 @@ static void fb_open(void)
 	if (ioctl(fb_fd, FBIOGET_VSCREENINFO, &v) || ioctl(fb_fd, FBIOGET_FSCREENINFO, &f)) die("fb screeninfo: %s", strerror(errno));
 	if (v.bits_per_pixel != 32) die("/dev/fb0 is %u bpp, need 32", v.bits_per_pixel);
 	fb_line = f.line_length; fb_len = f.smem_len;
+	cv_w = (int)v.yres, cv_h = (int)v.xres;
 	fb_mem = mmap(NULL, fb_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
 	if (fb_mem == MAP_FAILED) die("mmap fb: %s", strerror(errno));
 #if VDEC_F133
@@ -1257,42 +1259,86 @@ static size_t stream_nals(uint8_t *buf, size_t len, dec_t *D, int *set, int eof,
  * often delivers a clump of them together: shown this far apart rather than all but the newest dropped; a 30 fps stream
  * keeps up with a little room for its jitter. */
 #define SHOW_GAP 0.030
-/* The picture's edge glows (ui/project_region.h PJ_GLOW, PJ_GLOW_R: "RRGGBB W", the dash's blind spot / indicator colour
- * and the pixels it fades over), blended over the picture's left / right edge: only this program draws there. A landscape
- * column is a framebuffer row here, so a glow is W rows from the region's first (the left) or last (the right), each of
- * one strength (75 % at the edge, as the dash's glow_make). The rows under it are kept and put back when the glow goes
- * or changes (reading the mapping back is as fast as RAM: 0.35 ms for the F133's 131 x 540); a picture shown since needs
- * none put back. */
+/* The picture's edge glows (ui/project_region.h PJ_GLOW, PJ_GLOW_R: "RRGGBB W A X": the dash's blind spot / indicator
+ * colour; W the pixels it fades over; A how far in the housing hides the canvas's side at its top row, none at its foot
+ * (the Dash's slant; 0 or left out: a straight edge); X how many of the canvas's columns from that side the UI's own
+ * glow covers (left out: up to the picture)), blended over the picture's left / right edge as the rest of the dash's
+ * own glow (its glow_make): 75 % of the colour at the visible edge and under the housing, fading to nothing over W, the
+ * edge A * (1 - (y + 0.5) / H) in at canvas row y. One strength a column all the way down (a band from the picture's
+ * edge) was the F133's straight edge; on the Dash it stood out from the slanted glow beside it. Only this program
+ * draws on the picture. A landscape column is a framebuffer row here. A picture that starts a few columns past X
+ * (CarPlay's, narrower than the split's region) leaves a gap neither draws: blended here too (the UI's pixels, kept and
+ * put back as the rest; a picture shown does not redraw them, so they stay as blended). The rows under a glow are kept
+ * and put back when it goes or changes (reading the mapping back is as fast as RAM: 0.35 ms for the F133's 131 x 540);
+ * a picture shown since needs none of its own put back. */
 #define PJ_GLOW "/run/dash-pj-glow"
 #define PJ_GLOW_R "/run/dash-pj-glow-r"
-static void glow_rows(uint8_t *dst, long line, int h, int w, int rgb, uint8_t *keep, int on, int right, int rw)
+/* a glow's strengths, of 256: n canvas columns, the first d0 from the canvas's side, each over h rows in the
+ * framebuffer's order (its i is canvas row y0 + h - 1 - i) on a canvas ch tall */
+static void glow_map(uint8_t *m, int n, int h, int d0, int y0, int w, int a, int ch)
 {
-	size_t row = (size_t)h * 4;
-	for (int x = 0; x < w; x++) {
-		uint8_t *p = dst + (size_t)(right ? rw - 1 - x : x) * line;
-		if (!on) { memcpy(p, keep + x * row, row); continue; }
-		memcpy(keep + x * row, p, row);
-		int a = 192 * (2 * (w - x) - 1) / (2 * w), na = 256 - a;   /* of 256: 0.75 * (1 - (x + 0.5) / w) */
-		int cb = (rgb & 255) * a, cg = (rgb >> 8 & 255) * a, cr = (rgb >> 16 & 255) * a;
-		for (int i = 0; i < h; i++, p += 4)   /* BGRx */
-			p[0] = (uint8_t)((p[0] * na + cb) >> 8), p[1] = (uint8_t)((p[1] * na + cg) >> 8), p[2] = (uint8_t)((p[2] * na + cr) >> 8);
+	for (int i = 0; i < h; i++) {
+		float edge = a * (1 - (y0 + h - 1 - i + 0.5f) / ch);
+		for (int x = 0; x < n; x++) {
+			float t = (d0 + x + 0.5f - edge) / w;
+			m[(size_t)x * h + i] = (uint8_t)(t <= 0 ? 192 : t >= 1 ? 0 : 192 * (1 - t) + 0.5f);
+		}
 	}
 }
-static struct { uint8_t *keep; int on, rgb, w; } glow[2];   /* the left, the right */
+/* a glow's columns x0..x1-1 blended (on) or put back: row is its first column's framebuffer row, step the next one's
+ * (the right glow's walks back from the picture's last) */
+static void glow_rows(uint8_t *row, long step, int h, int x0, int x1, int rgb, uint8_t *keep, const uint8_t *map, int on)
+{
+	size_t len = (size_t)h * 4;
+	int b = rgb & 255, g = rgb >> 8 & 255, r = rgb >> 16 & 255;
+	for (int x = x0; x < x1; x++) {
+		uint8_t *p = row + x * step;
+		if (!on) { memcpy(p, keep + x * len, len); continue; }
+		memcpy(keep + x * len, p, len);
+		const uint8_t *m = map + (size_t)x * h;
+		for (int i = 0; i < h; i++, p += 4) {   /* BGRx */
+			int a = m[i], na = 256 - a;
+			if (a) p[0] = (uint8_t)((p[0] * na + b * a) >> 8), p[1] = (uint8_t)((p[1] * na + g * a) >> 8), p[2] = (uint8_t)((p[2] * na + r * a) >> 8);
+		}
+	}
+}
+/* each side's: its columns 0..gap-1 the gap's (outside the picture), gap..n-1 the picture's */
+static struct glow { uint8_t *keep, *map, *row; long step; int on, gap_on, rgb, w, a, gap, n; } glow[2];   /* the left, the right */
 static void glow_sync(int shown)   /* shown: the picture was just drawn whole (none of a glow is on it) */
 {
+#if VDEC_F133
+	int ry = rgn_y;
+#else
+	int ry = 0;
+#endif
 	for (int s = 0; s < 2; s++) {
-		unsigned rgb = 0; int w = 0, want = 0;
+		struct glow *g = &glow[s];
+		unsigned rgb = 0; int w = 0, a = 0, ux = -1, want = 0;
 		FILE *f = fopen(s ? PJ_GLOW_R : PJ_GLOW, "r");
-		if (f) want = fscanf(f, "%x %d", &rgb, &w) == 2 && w > 0 && 2 * w <= rgn_w && w <= 512, fclose(f);
-		if (shown) glow[s].on = 0;
-		if (glow[s].on && (!want || (int)rgb != glow[s].rgb || w != glow[s].w))
-			glow_rows(fb_rgn, fb_line, rgn_h, glow[s].w, 0, glow[s].keep, 0, s, rgn_w), glow[s].on = 0;
-		if (!want || glow[s].on) continue;
-		uint8_t *k = realloc(glow[s].keep, (size_t)w * rgn_h * 4);
-		if (!k) continue;
-		glow[s].keep = k, glow[s].rgb = (int)rgb, glow[s].w = w, glow[s].on = 1;
-		glow_rows(fb_rgn, fb_line, rgn_h, w, (int)rgb, k, 1, s, rgn_w);
+		if (f) want = fscanf(f, "%x %d %d %d", &rgb, &w, &a, &ux) >= 2 && w > 0 && w <= 512 && a >= 0 && a <= 512, fclose(f);
+		int d0 = s ? cv_w - rgn_x - rgn_w : rgn_x;   /* the picture's edge: how far from the canvas's side */
+		int gap = want && ux >= 0 && ux < d0 && d0 - ux <= 16 ? d0 - ux : 0;   /* the UI's own stops short of the picture */
+		int n = want ? a + w - a * (2 * ry + 1) / (2 * cv_h) - d0 : 0;   /* the picture's columns it reaches: its top row's (rounded up) */
+		if (n > rgn_w / 2) n = rgn_w / 2;
+		if (n <= 0) want = 0;
+		n += gap;
+		int same = want && (int)rgb == g->rgb && w == g->w && a == g->a && gap == g->gap && n == g->n;
+		if (shown) g->on = 0;   /* (the picture's own columns are fresh; the gap's are not its to draw) */
+		if (g->on && !same) glow_rows(g->row, g->step, rgn_h, g->gap, g->n, 0, g->keep, NULL, 0), g->on = 0;
+		if (g->gap_on && !same) glow_rows(g->row, g->step, rgn_h, 0, g->gap, 0, g->keep, NULL, 0), g->gap_on = 0;
+		if (!want) continue;
+		if (!same) {
+			uint8_t *k = realloc(g->keep, (size_t)n * rgn_h * 4), *m = realloc(g->map, (size_t)n * rgn_h);
+			if (k) g->keep = k;
+			if (m) g->map = m;
+			if (!k || !m) { g->n = g->w = 0; continue; }   /* (no memory: none this time, asked again at the next) */
+			g->rgb = (int)rgb, g->w = w, g->a = a, g->gap = gap, g->n = n;
+			g->step = s ? -fb_line : fb_line;
+			g->row = fb_rgn + (s ? (long)(rgn_w - 1 + gap) : -(long)gap) * fb_line;
+			glow_map(m, n, rgn_h, d0 - gap, ry, w, a, cv_h);
+		}
+		if (!g->gap_on && g->gap) glow_rows(g->row, g->step, rgn_h, 0, g->gap, g->rgb, g->keep, g->map, 1), g->gap_on = 1;
+		if (!g->on) glow_rows(g->row, g->step, rgn_h, g->gap, g->n, g->rgb, g->keep, g->map, 1), g->on = 1;
 	}
 }
 static void show_next(dec_t *D, double *last_show_t, int *vis, double *reshow_at)   /* the oldest waiting, in its turn */
@@ -1348,7 +1394,7 @@ static int decode_stream(int fd)
 				D.last_ci = D.newest_ci; last_show_t = now(); fb_show(&D); reshow_at = 0, D.npend = 0;
 				if (D.shown != was) glow_sync(1);
 			}
-			if (!v) glow[0].on = glow[1].on = 0;   /* the picture away: the UI's there now, nothing of ours to put back */
+			if (!v) glow[0].on = glow[1].on = glow[0].gap_on = glow[1].gap_on = 0;   /* the picture away: the UI's there now, nothing of ours to put back */
 			/* a still picture: the glow comes and goes on it. Not while a reshow is due (the split just back: the
 			 * UI's own paint is there, or about to be, not the picture) */
 			else if (fb_fd >= 0 && D.shown && !reshow_at) glow_sync(0);
@@ -1407,36 +1453,55 @@ int main(int argc, char **argv)
 	if (argc > 1 && !strcmp(argv[1], "--info")) return info();
 	if (argc > 2 && !strcmp(argv[1], "--parse")) return parse_only(argv[2]);
 	if (argc > 1 && !strcmp(argv[1], "--rotate")) {	/* the show path's rotate: checked against the plain C, timed */
-		{   /* the split's left glow: 75 % of its colour at the edge, fading to nothing, only the picture's pixels (not
+		{   /* the picture's edge glows: 75 % of the colour at the edge, fading to nothing, only the picture's pixels (not
 		     * their fourth byte, nor the row past them), and the rows put back as they were */
 			enum { GW = 8, GH = 6, GL = GH * 4 + 8 };
-			uint8_t f[GW * GL], was[GW * GL], k[GW * GH * 4];
+			uint8_t f[GW * GL], was[GW * GL], k[GW * GH * 4], m[GW * GH];
 			for (size_t q = 0; q < sizeof f; q++) f[q] = was[q] = (uint8_t)(q * 37 + 11);
-			glow_rows(f, GL, GH, GW, 0xE23D3D, k, 1, 0, GW);
+			glow_map(m, GW, GH, 0, 0, GW, 0, GH);   /* a straight edge (the F133's): one strength a column */
+			glow_rows(f, GL, GH, 0, GW, 0xE23D3D, k, m, 1);
 			for (int x = 0; x < GW; x++) {
-				int a = 192 * (2 * (GW - x) - 1) / (2 * GW);
+				int a = (192 * (2 * (GW - x) - 1) + GW) / (2 * GW);   /* 192 * (1 - (x + 0.5) / W), rounded */
 				const uint8_t *p = f + x * GL, *o = was + x * GL;
+				for (int i = 0; i < GH; i++) if (m[x * GH + i] != a) die("--rotate: the straight glow's strength is off in column %d", x);
 				if (p[0] != (o[0] * (256 - a) + 0x3D * a) >> 8 || p[1] != (o[1] * (256 - a) + 0x3D * a) >> 8 ||
 				    p[2] != (o[2] * (256 - a) + 0xE2 * a) >> 8 || p[3] != o[3] || memcmp(p + GH * 4, o + GH * 4, 8))
 					die("--rotate: the left glow's blend is wrong in row %d", x);
 			}
-			if (192 * (2 * GW - 1) / (2 * GW) < 170 || 192 * 1 / (2 * GW) > 16) die("--rotate: the left glow's strength is off");
-			glow_rows(f, GL, GH, GW, 0, k, 0, 0, GW);
+			if (m[0] < 170 || m[(GW - 1) * GH] > 16) die("--rotate: the left glow's strength is off");
+			glow_rows(f, GL, GH, 0, GW, 0, k, NULL, 0);
 			if (memcmp(f, was, sizeof f)) die("--rotate: the rows under the left glow are not put back");
 			/* the right glow: the same strengths from the picture's last row back, the rows before it untouched */
 			enum { RW = 2 * GW };   /* a picture of 2 W rows: the glow fills its right half */
 			uint8_t r2[RW * GL], rwas[RW * GL];
 			for (size_t q = 0; q < sizeof r2; q++) r2[q] = rwas[q] = (uint8_t)(q * 29 + 5);
-			glow_rows(r2, GL, GH, GW, 0xE23D3D, k, 1, 1, RW);
+			glow_rows(r2 + (size_t)(RW - 1) * GL, -GL, GH, 0, GW, 0xE23D3D, k, m, 1);
 			if (memcmp(r2, rwas, (size_t)GW * GL)) die("--rotate: the right glow drew on the picture's left half");
 			for (int x = 0; x < GW; x++) {
-				int a = 192 * (2 * (GW - x) - 1) / (2 * GW);
+				int a = m[x * GH];
 				const uint8_t *p = r2 + (size_t)(RW - 1 - x) * GL, *o = rwas + (size_t)(RW - 1 - x) * GL;
 				if (p[2] != (o[2] * (256 - a) + 0xE2 * a) >> 8) die("--rotate: the right glow's blend is wrong in row %d", x);
 			}
-			glow_rows(r2, GL, GH, GW, 0, k, 0, 1, RW);
+			glow_rows(r2 + (size_t)(RW - 1) * GL, -GL, GH, 0, GW, 0, k, NULL, 0);
 			if (memcmp(r2, rwas, sizeof r2)) die("--rotate: the rows under the right glow are not put back");
-			printf("ROTATE the glows blend over the picture's edges and their rows come back\n");
+			/* the Dash's slant: the housing hides 4 columns at the canvas's top row, none at its foot; a picture 2
+			 * columns in. The framebuffer's i runs up the canvas: its last is the top row */
+			glow_map(m, GW, GH, 2, 0, GW, 4, GH);
+			for (int x = 0; x < GW; x++)
+				for (int i = 0; i < GH; i++) {
+					float t = (2 + x + 0.5f - 4 * (1 - (GH - 1 - i + 0.5f) / GH)) / GW;
+					int a = t <= 0 ? 192 : t >= 1 ? 0 : (int)(192 * (1 - t) + 0.5f), got = m[x * GH + i];
+					if (got != a || got > 192 || (i && got < m[x * GH + i - 1]) || (x && got > m[(x - 1) * GH + i]))
+						die("--rotate: the slanted glow is wrong at column %d, row %d", x, i);
+				}
+			if (m[GH - 1] != 192 || m[0] >= 192) die("--rotate: the slanted glow is not full under the housing, or is at the foot");
+			/* a gap's columns and the picture's, blended and put back apart */
+			glow_rows(f, GL, GH, 0, 2, 0xE23D3D, k, m, 1), glow_rows(f, GL, GH, 2, GW, 0xE23D3D, k, m, 1);
+			glow_rows(f, GL, GH, 2, GW, 0, k, NULL, 0);
+			if (memcmp(f + 2 * GL, was + 2 * GL, sizeof f - 2 * GL) || !memcmp(f, was, 2 * GL)) die("--rotate: the picture's columns back, the gap's left");
+			glow_rows(f, GL, GH, 0, 2, 0, k, NULL, 0);
+			if (memcmp(f, was, sizeof f)) die("--rotate: the gap's columns are not put back");
+			printf("ROTATE the glows blend over the picture's edges (straight and slanted) and their rows come back\n");
 		}
 #if VDEC_F133
 		/* AA's windows: the Dash's 1160x480 (--region 120 1160) out of a 1280x480 frame, the F133's 960x540

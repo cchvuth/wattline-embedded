@@ -536,20 +536,23 @@ static lv_obj_t *pdial, *pdial_kw, *pdial_unit, *pdial_range;
 
 /* ---------- edge glows (main.dart _Edge), parallel to the bezel ---------- */
 static lv_image_dsc_t glow_dsc[2];
-/* The split's left glow over the picture, the decoder's to draw (ui/project_region.h PJ_GLOW): its colour, 0 none.
- * Written only as it changes (the flasher: a few times a second). */
-static void pj_glow(int right, uint32_t c)   /* (right: the grid widget's picture's right edge, PJ_GLOW_R) */
+/* An edge glow's part over the picture, the decoder's to draw (ui/project_region.h PJ_GLOW): its colour, 0 none; the
+ * glow's shape as glow_make has it (its fade's width, how far in the housing hides the screen's side at the top row),
+ * and [own], how many columns from that side this UI's own glow covers (it stops at the picture: the decoder goes on
+ * from there). Written only as it changes (the flasher: a few times a second). */
+static void pj_glow(int right, uint32_t c, int own)   /* (right: the grid widget's picture's right edge, PJ_GLOW_R) */
 {
 	static uint32_t said[2];
+	static int said_own[2];
 	const char *path = right ? PJ_GLOW_R : PJ_GLOW;
 	char tmp[48];
-	if (c == said[right]) return;
+	if (c == said[right] && (!c || own == said_own[right])) return;
 	if (!c) { unlink(path), said[right] = 0; return; }
 	snprintf(tmp, sizeof tmp, "%s.new", path);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;   /* (said as it was: tried again at the next frame) */
-	bool ok = fprintf(f, "%06X %d\n", (unsigned)(c & 0xFFFFFF), (int)ri(px(70))) > 0;
-	if (fclose(f) == 0 && ok && rename(tmp, path) == 0) said[right] = c;
+	bool ok = fprintf(f, "%06X %d %d %d\n", (unsigned)(c & 0xFFFFFF), (int)ri(px(70)), (int)ri(inset(0)), own) > 0;
+	if (fclose(f) == 0 && ok && rename(tmp, path) == 0) said[right] = c, said_own[right] = own;
 }
 static void glow_make(lv_image_dsc_t *d, bool right)
 {
@@ -5224,18 +5227,19 @@ void dash_ui_show(int v)
 		lv_obj_set_parent(outside_l, to);
 		lv_obj_set_parent(link_w.box, to); /* the Wi-Fi / Bluetooth status: kept in the split, in the left strip */
 		lv_obj_set_parent(link_b.box, to);
-		/* the edge glows (blind spot, indicators) too, under everything. The left one: the decoder draws the picture, so
-		 * nothing of LVGL's may be repainted over it. The Dash: at the dash's side's left edge, beside the picture (the
-		 * sliver left of the picture is under the housing's slant). The phone layout, whose picture reaches the screen's
-		 * left edge: still on that edge: LVGL's over the bar above the picture, the decoder's over the picture itself
-		 * (pj_glow) */
+		/* the edge glows (blind spot, indicators) too, under everything. The left one stays on the screen's left edge,
+		 * along the housing's slant, as on the dash and as the right one: the decoder draws the picture, so nothing of
+		 * LVGL's may be repainted over it, and LVGL's glow is cut to what lies beside the picture (the Dash: the sliver
+		 * left of it; the phone layout, whose picture reaches the screen's edge: the bar above it), the decoder's goes
+		 * on over the picture itself (pj_glow). (The Dash's had sat at the dash's side's left edge, in the middle of the
+		 * screen: the glow's whole slant, with the part the housing hides at the edge, as a wedge beside the picture.) */
 		lv_obj_set_parent(glow_l, to), lv_obj_set_parent(glow_r, to);
 		lv_obj_move_to_index(glow_r, 0), lv_obj_move_to_index(glow_l, 0);
 		if (G.phone) {
 			if (now_pj) lv_obj_set_size(glow_l, glow_dsc[0].header.w, PJ_RGN_Y); /* (cut, its bright edge kept: top left) */
 			else lv_obj_set_size(glow_l, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
 		} else {
-			lv_obj_set_x(glow_l, now_pj ? ri(pj_vw()) : 0);
+			lv_obj_set_width(glow_l, now_pj ? PJ_RGN_X : LV_SIZE_CONTENT); /* (cut, its bright edge kept: top left) */
 		}
 		if (G.phone && now_pj) pj_parts(true); /* the cards' parts */
 		if (!now_pj) lv_obj_move_foreground(tip), lv_obj_move_foreground(snack); /* toasts stay above the moved ring */
@@ -6120,8 +6124,9 @@ void dash_ui_set(const dash_state_t *s)
 	icon_color(glow_l, s->blind_l ? ALERT : REGEN);
 	icon_color(glow_r, s->blind_r ? ALERT : REGEN);
 	int gside = grid_pj_glows(); /* the grid widget's picture: the decoder's glows over the edges it reaches */
-	pj_glow(0, ((G.phone && view == DASH_VIEW_PROJECT) || (gside & 1)) && gl ? (s->blind_l ? ALERT : REGEN) : 0);
-	pj_glow(1, (gside & 2) && gr ? (s->blind_r ? ALERT : REGEN) : 0);
+	pj_glow(0, (view == DASH_VIEW_PROJECT || (gside & 1)) && gl ? (s->blind_l ? ALERT : REGEN) : 0,
+		view == DASH_VIEW_PROJECT ? PJ_RGN_X : gpj_r[0]);
+	pj_glow(1, (gside & 2) && gr ? (s->blind_r ? ALERT : REGEN) : 0, (int)G.W - gpj_r[0] - gpj_r[2]);
 	/* The Bluetooth grid in the dash's place (docs/GRID.md): its widgets, the glows and the snackbar over them */
 	if (grid_on(s)) {
 		show(glow_b, s->live && s->braking && !gpj); /* (not over the phone's picture, as in the split) */

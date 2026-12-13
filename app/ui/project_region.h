@@ -52,10 +52,11 @@
  * PJ_AA_FOCUS (its AA button while the map is put away), aa takes video focus again at its next ping tick */
 #define PJ_AA_SESSION "/run/dash-aa-session"
 #define PJ_AA_FOCUS "/run/dash-aa-focus"
-/* The split's left glow (blind spot, indicator) where the screen's left edge is the picture's (the phone layout): only
- * the decoder draws there, so the dash names the glow here and spike-vdec blends it over the picture's left edge.
- * "RRGGBB W\n": its colour, and the pixels it fades over (75 % at the edge to nothing, as the dash's own glows); no
- * file: none. */
+/* An edge glow (blind spot, indicator) where it lies over the picture (the split's left one; the grid widget's on
+ * either side): only the decoder draws there, so the dash names the glow here and spike-vdec blends that part of it
+ * over the picture. "RRGGBB W A X\n": its colour; the pixels it fades over (75 % at the visible edge to nothing, as
+ * the dash's own glows); how far in the housing hides the screen's side at the top row (none at the foot: the Dash's
+ * slant; 0: the F133's straight edge); how many columns from that side the dash's own glow covers. No file: none. */
 #define PJ_GLOW "/run/dash-pj-glow"
 #define PJ_GLOW_R "/run/dash-pj-glow-r"   /* the same over the picture's right edge (the grid's widget) */
 /* spike-vdec: the phone's pictures shown in the last second, rewritten each second (the split's WiFi box shows it) */
